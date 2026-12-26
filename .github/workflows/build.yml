@@ -1,4 +1,4 @@
-name: Build Micah Ludo APK
+name: Build MICAH LUDO APK
 
 on:
   push:
@@ -34,6 +34,8 @@ jobs:
           mv pubspec.yaml.bak pubspec.yaml
           mv main.dart.bak lib/main.dart
           rm -rf test
+          sed -i 's/android:label="[^"]*"/android:label="MICAH LUDO"/g' android/app/src/main/AndroidManifest.xml
+          sed -i 's/<string>Micah Ludo<\/string>/<string>MICAH LUDO<\/string>/g; s/<string>micah_ludo<\/string>/<string>MICAH LUDO<\/string>/g' ios/Runner/Info.plist
 
       - name: Install dependencies
         run: flutter pub get
@@ -50,5 +52,5 @@ jobs:
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Micah-Ludo-v1.0.0-APK
+          name: MICAH-LUDO-APK
           path: build/app/outputs/flutter-apk/app-release.apk
