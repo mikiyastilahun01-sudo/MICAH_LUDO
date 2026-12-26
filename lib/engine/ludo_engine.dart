@@ -1,15 +1,16 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
+import '../data/game_store.dart';
 import '../theme/micah_theme.dart';
 
 enum GameMode { classic, computer, team }
+enum RuleVariant { classic, quick }
 enum PlayerColor { red, green, yellow, blue }
 
 class Token {
   final PlayerColor owner;
   final int index;
-  // -1 = በቤት (Yard), 0..50 = ዋና መስመር, 51..55 = Home Column, 56 = ቤት ገባ (Home)
-  int progress;
+  int progress; // -1 = Yard, 0..50 = Main Path, 51..55 = Home Column, 56 = Home
 
   Token({required this.owner, required this.index, this.progress = -1});
 
@@ -19,12 +20,15 @@ class Token {
 
 class LudoEngine extends ChangeNotifier {
   final GameMode mode;
+  final RuleVariant variant;
   final List<PlayerColor> activePlayers;
   final Set<PlayerColor> bots;
+  final Map<PlayerColor, String> customNames;
   final bool hapticsEnabled;
 
   final Random _rng = Random();
   late Map<PlayerColor, List<Token>> tokens;
+  late Map<PlayerColor, int> captures;
 
   int currentTurnIdx = 0;
   int diceValue = 6;
@@ -34,10 +38,11 @@ class LudoEngine extends ChangeNotifier {
   bool isMoving = false;
   bool _disposed = false;
 
-  String statusMessage = 'መሃል ያለውን ዳይስ ንካ';
+  String statusMessage = 'ዳይሱን ንካ';
   String? winnerLabel;
 
-  // የ15x15 ቦርድ 52 ዋና መስመር coordinates (row, col) - Clockwise
+  int get tokensNeededToWin => variant == RuleVariant.quick ? 2 : 4;
+
   static const List<List<int>> mainPath = [
     [6, 1], [6, 2], [6, 3], [6, 4], [6, 5],
     [5, 6], [4, 6], [3, 6], [2, 6], [1, 6], [0, 6],
@@ -60,7 +65,6 @@ class LudoEngine extends ChangeNotifier {
     PlayerColor.blue: 39,
   };
 
-  // Start squares እና ኮከብ ያላቸው Safe Zones
   static const Set<int> safeSquares = {0, 8, 13, 21, 26, 34, 39, 47};
 
   static const Map<PlayerColor, List<List<int>>> homeColumns = {
@@ -70,7 +74,6 @@ class LudoEngine extends ChangeNotifier {
     PlayerColor.blue:   [[13, 7], [12, 7], [11, 7], [10, 7], [9, 7], [8, 7]],
   };
 
-  // የ4ቱ Yard ትክክለኛ የጠጠር መቀመጫ ቦታዎች
   static const Map<PlayerColor, List<List<double>>> yardSpots = {
     PlayerColor.red:    [[1.5, 1.5], [1.5, 3.5], [3.5, 1.5], [3.5, 3.5]],
     PlayerColor.green:  [[1.5, 10.5], [1.5, 12.5], [3.5, 10.5], [3.5, 12.5]],
@@ -80,11 +83,28 @@ class LudoEngine extends ChangeNotifier {
 
   LudoEngine({
     required this.mode,
+    required this.variant,
     required this.activePlayers,
     required this.bots,
+    required this.customNames,
     this.hapticsEnabled = true,
+    SavedMatchSnapshot? restoreFrom,
   }) {
-    _initTokens();
+    if (restoreFrom != null) {
+      tokens = {
+        for (final c in activePlayers)
+          c: List.generate(
+            4,
+            (i) => Token(owner: c, index: i, progress: restoreFrom.tokenProgress[c]![i]),
+          ),
+      };
+      captures = Map<PlayerColor, int>.from(restoreFrom.captures);
+      currentTurnIdx = restoreFrom.currentTurnIdx % activePlayers.length;
+      diceValue = restoreFrom.diceValue;
+    } else {
+      _initTokens();
+    }
+
     if (bots.contains(currentPlayer)) {
       Future.delayed(const Duration(milliseconds: 650), rollDice);
     }
@@ -93,8 +113,33 @@ class LudoEngine extends ChangeNotifier {
   void _initTokens() {
     tokens = {
       for (final c in activePlayers)
-        c: List.generate(4, (i) => Token(owner: c, index: i)),
+        c: List.generate(
+          4,
+          (i) => Token(
+            owner: c,
+            index: i,
+            // በQuick Mode 1 ጠጠር መጀመሪያውኑ ውጪ ይሆናል
+            progress: (variant == RuleVariant.quick && i == 0) ? 0 : -1,
+          ),
+        ),
     };
+    captures = {for (final c in activePlayers) c: 0};
+  }
+
+  SavedMatchSnapshot exportSnapshot() {
+    return SavedMatchSnapshot(
+      mode: mode,
+      variant: variant,
+      activePlayers: List<PlayerColor>.from(activePlayers),
+      bots: Set<PlayerColor>.from(bots),
+      customNames: Map<PlayerColor, String>.from(customNames),
+      tokenProgress: {
+        for (final c in activePlayers) c: tokens[c]!.map((t) => t.progress).toList(),
+      },
+      captures: Map<PlayerColor, int>.from(captures),
+      currentTurnIdx: currentTurnIdx,
+      diceValue: diceValue,
+    );
   }
 
   void resetGame() {
@@ -105,7 +150,7 @@ class LudoEngine extends ChangeNotifier {
     isRolling = false;
     isMoving = false;
     winnerLabel = null;
-    statusMessage = 'መሃል ያለውን ዳይስ ንካ';
+    statusMessage = 'ዳይሱን ንካ';
     _initTokens();
     _safeNotify();
     if (bots.contains(currentPlayer)) {
@@ -124,17 +169,15 @@ class LudoEngine extends ChangeNotifier {
   }
 
   PlayerColor get currentPlayer => activePlayers[currentTurnIdx];
-
   bool get isCurrentPlayerBot => bots.contains(currentPlayer);
 
   String playerName(PlayerColor c) {
-    final base = switch (c) {
-      PlayerColor.red => 'RED',
-      PlayerColor.green => 'GREEN',
-      PlayerColor.yellow => 'YELLOW',
-      PlayerColor.blue => 'BLUE',
-    };
-    return bots.contains(c) ? '$base (BOT)' : base;
+    final name = customNames[c];
+    if (name != null && name.trim().isNotEmpty) {
+      return bots.contains(c) ? '$name (AI)' : name;
+    }
+    final fallback = c.name.toUpperCase();
+    return bots.contains(c) ? '$fallback (AI)' : fallback;
   }
 
   String teamTag(PlayerColor c) {
@@ -149,6 +192,22 @@ class LudoEngine extends ChangeNotifier {
       PlayerColor.yellow => MicahColors.ludoYellow,
       PlayerColor.blue => MicahColors.ludoBlue,
     };
+  }
+
+  int homeCount(PlayerColor c) => tokens[c]!.where((t) => t.isHome).length;
+
+  int playerScore(PlayerColor c) => homeCount(c) * 100 + (captures[c] ?? 0) * 25;
+
+  List<PlayerColor> get rankedPlayers {
+    final list = List<PlayerColor>.from(activePlayers);
+    list.sort((a, b) {
+      final scoreCmp = playerScore(b).compareTo(playerScore(a));
+      if (scoreCmp != 0) return scoreCmp;
+      final progA = tokens[a]!.fold<int>(0, (sum, t) => sum + (t.progress < 0 ? 0 : t.progress));
+      final progB = tokens[b]!.fold<int>(0, (sum, t) => sum + (t.progress < 0 ? 0 : t.progress));
+      return progB.compareTo(progA);
+    });
+    return list;
   }
 
   bool isTeammate(PlayerColor a, PlayerColor b) {
@@ -169,9 +228,8 @@ class LudoEngine extends ChangeNotifier {
     };
   }
 
-  // በTeam Mode አንዱ 4ቱን ጠጠር ሲያስገባ በተራው የጓደኛውን ጠጠር ያንቀሳቅሳል
   PlayerColor get controllableColor {
-    if (mode == GameMode.team && tokens[currentPlayer]!.every((t) => t.isHome)) {
+    if (mode == GameMode.team && homeCount(currentPlayer) >= tokensNeededToWin) {
       return teammateOf(currentPlayer);
     }
     return currentPlayer;
@@ -210,7 +268,7 @@ class LudoEngine extends ChangeNotifier {
       if (_disposed) return;
       diceValue = _rng.nextInt(6) + 1;
       _safeNotify();
-      await Future.delayed(const Duration(milliseconds: 55));
+      await Future.delayed(const Duration(milliseconds: 52));
     }
 
     if (_disposed) return;
@@ -222,7 +280,7 @@ class LudoEngine extends ChangeNotifier {
         statusMessage = '3 ተከታታይ 6! ተራው አለፈ';
         consecutiveSixes = 0;
         _safeNotify();
-        await Future.delayed(const Duration(milliseconds: 700));
+        await Future.delayed(const Duration(milliseconds: 650));
         _nextTurn();
         return;
       }
@@ -236,7 +294,7 @@ class LudoEngine extends ChangeNotifier {
     if (moves.isEmpty) {
       statusMessage = 'የሚንቀሳቀስ ጠጠር የለም';
       _safeNotify();
-      await Future.delayed(const Duration(milliseconds: 600));
+      await Future.delayed(const Duration(milliseconds: 550));
       _nextTurn();
       return;
     }
@@ -246,7 +304,7 @@ class LudoEngine extends ChangeNotifier {
           ? '${playerName(currentPlayer)} እየተጫወተ ነው...'
           : 'ጠጠሩ እየተንቀሳቀሰ ነው...';
       _safeNotify();
-      await Future.delayed(const Duration(milliseconds: 320));
+      await Future.delayed(const Duration(milliseconds: 300));
       await moveToken(_chooseSmartMove(moves));
     } else {
       statusMessage = 'የሚንቀሳቀስ ጠጠር ምረጥ';
@@ -255,7 +313,6 @@ class LudoEngine extends ChangeNotifier {
   }
 
   Token _chooseSmartMove(List<Token> moves) {
-    // 1. የተቃራኒ ጠጠር መብላት ከቻለ
     for (final t in moves) {
       if (!t.isInYard && t.progress + diceValue <= 50) {
         final target = (startOffsets[t.owner]! + t.progress + diceValue) % 52;
@@ -264,22 +321,18 @@ class LudoEngine extends ChangeNotifier {
         }
       }
     }
-    // 2. ቤት መግባት ከቻለ
     for (final t in moves) {
       if (t.progress + diceValue == 56) return t;
     }
-    // 3. ወደ Safe Zone መግባት ከቻለ
     for (final t in moves) {
       if (!t.isInYard && t.progress + diceValue <= 50) {
         final target = (startOffsets[t.owner]! + t.progress + diceValue) % 52;
         if (safeSquares.contains(target)) return t;
       }
     }
-    // 4. በ6 አዲስ ጠጠር ከYard ማውጣት
     for (final t in moves) {
       if (t.isInYard && diceValue == 6) return t;
     }
-    // 5. ፊት የቀደመውን ጠጠር መግፋት
     moves.sort((a, b) => b.progress.compareTo(a.progress));
     return moves.first;
   }
@@ -308,13 +361,13 @@ class LudoEngine extends ChangeNotifier {
     if (t.isInYard) {
       t.progress = 0;
       _safeNotify();
-      await Future.delayed(const Duration(milliseconds: 180));
+      await Future.delayed(const Duration(milliseconds: 170));
     } else {
       for (int s = 0; s < diceValue; s++) {
         if (_disposed) return;
         t.progress += 1;
         _safeNotify();
-        await Future.delayed(const Duration(milliseconds: 120));
+        await Future.delayed(const Duration(milliseconds: 115));
       }
     }
 
@@ -322,7 +375,6 @@ class LudoEngine extends ChangeNotifier {
     bool bonusTurn = (diceValue == 6 || t.isHome);
     bool captured = false;
 
-    // የተቃራኒ ጠጠር መብላት (Capture)
     if (t.progress <= 50) {
       final idx = (startOffsets[t.owner]! + t.progress) % 52;
       if (!safeSquares.contains(idx)) {
@@ -332,6 +384,7 @@ class LudoEngine extends ChangeNotifier {
             if (!other.isInYard && other.progress <= 50) {
               if ((startOffsets[other.owner]! + other.progress) % 52 == idx) {
                 other.progress = -1;
+                captures[t.owner] = (captures[t.owner] ?? 0) + 1;
                 captured = true;
                 bonusTurn = true;
               }
@@ -345,6 +398,7 @@ class LudoEngine extends ChangeNotifier {
     _checkWinner();
 
     if (winnerLabel != null) {
+      GameStore.savedMatch = null;
       statusMessage = winnerLabel!;
       _safeNotify();
       return;
@@ -352,11 +406,11 @@ class LudoEngine extends ChangeNotifier {
 
     if (bonusTurn) {
       statusMessage = captured
-          ? 'ጠጠር ተበላ! ድጋሚ ተጫወት'
-          : (t.isHome ? 'ቤት ገባ! ድጋሚ ተጫወት' : '6 ወጣ! ድጋሚ ዳይስ ንካ');
+          ? 'ጠጠር ተበላ! ድጋሚ ዳይስ ንካ'
+          : (t.isHome ? 'ቤት ገባ! ድጋሚ ዳይስ ንካ' : '6 ወጣ! ድጋሚ ዳይስ ንካ');
       _safeNotify();
       if (isCurrentPlayerBot) {
-        await Future.delayed(const Duration(milliseconds: 500));
+        await Future.delayed(const Duration(milliseconds: 480));
         rollDice();
       }
     } else {
@@ -365,15 +419,16 @@ class LudoEngine extends ChangeNotifier {
   }
 
   void _checkWinner() {
+    final needed = tokensNeededToWin;
     if (mode == GameMode.team) {
-      final teamA = tokens[PlayerColor.red]!.every((t) => t.isHome) &&
-          tokens[PlayerColor.yellow]!.every((t) => t.isHome);
-      final teamB = tokens[PlayerColor.green]!.every((t) => t.isHome) &&
-          tokens[PlayerColor.blue]!.every((t) => t.isHome);
-      if (teamA) winnerLabel = 'TEAM A (Red & Yellow) አሸነፈ!';
-      if (teamB) winnerLabel = 'TEAM B (Green & Blue) አሸነፈ!';
+      final teamA = homeCount(PlayerColor.red) >= needed &&
+          homeCount(PlayerColor.yellow) >= needed;
+      final teamB = homeCount(PlayerColor.green) >= needed &&
+          homeCount(PlayerColor.blue) >= needed;
+      if (teamA) winnerLabel = 'TEAM A አሸነፈ!';
+      if (teamB) winnerLabel = 'TEAM B አሸነፈ!';
     } else {
-      if (tokens[currentPlayer]!.every((t) => t.isHome)) {
+      if (homeCount(currentPlayer) >= needed) {
         winnerLabel = '${playerName(currentPlayer)} አሸነፈ!';
       }
     }
@@ -386,11 +441,11 @@ class LudoEngine extends ChangeNotifier {
     currentTurnIdx = (currentTurnIdx + 1) % activePlayers.length;
     statusMessage = isCurrentPlayerBot
         ? '${playerName(currentPlayer)} ተራ...'
-        : 'መሃል ያለውን ዳይስ ንካ';
+        : '${playerName(currentPlayer)} — ዳይሱን ንካ';
     _safeNotify();
 
     if (isCurrentPlayerBot && winnerLabel == null) {
-      Future.delayed(const Duration(milliseconds: 520), rollDice);
+      Future.delayed(const Duration(milliseconds: 500), rollDice);
     }
   }
 }
