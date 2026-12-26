@@ -21,7 +21,7 @@ class MicahLudoApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
-      title: 'Micah Ludo',
+      title: 'MICAH LUDO',
       debugShowCheckedModeBanner: false,
       theme: ThemeData.dark(useMaterial3: true).copyWith(
         scaffoldBackgroundColor: MicahColors.midnightNavy,
