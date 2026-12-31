@@ -11,79 +11,81 @@ class LudoBoardWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return AspectRatio(
-      aspectRatio: 1,
-      child: Container(
-        padding: const EdgeInsets.all(5),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(20),
-          color: MicahColors.midnightNavy,
-          border: Border.all(color: MicahColors.cyanHairline, width: 1.8),
-          boxShadow: [
-            BoxShadow(
-              color: MicahColors.electricCyan.withAlpha(55),
-              blurRadius: 16,
-            ),
-          ],
-        ),
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final size = constraints.maxWidth;
-            final cell = size / 15;
-            final movable = engine.movableTokens.toSet();
-
-            final Map<String, List<Token>> grouped = {};
-            for (final player in engine.activePlayers) {
-              for (final token in engine.tokens[player]!) {
-                final pos = engine.tokenGridPosition(token);
-                final key = '${pos[0].toStringAsFixed(1)}_${pos[1].toStringAsFixed(1)}';
-                grouped.putIfAbsent(key, () => []).add(token);
-              }
-            }
-
-            final allTokens = <Token>[
-              for (final p in engine.activePlayers) ...engine.tokens[p]!,
-            ]..sort((a, b) {
-                final aPri = (a == engine.hoppingToken ? 2 : (movable.contains(a) ? 1 : 0));
-                final bPri = (b == engine.hoppingToken ? 2 : (movable.contains(b) ? 1 : 0));
-                return aPri.compareTo(bPri);
-              });
-
-            return ClipRRect(
-              borderRadius: BorderRadius.circular(14),
-              child: Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  RepaintBoundary(
-                    child: CustomPaint(
-                      size: Size(size, size),
-                      painter: _MicahBoardPainter(
-                        yardNames: {
-                          for (final c in engine.activePlayers) c: engine.playerName(c),
-                        },
-                      ),
-                    ),
-                  ),
-
-                  // Smooth Hopping 3D Tokens
-                  for (final token in allTokens)
-                    _buildToken(token, cell, movable.contains(token), grouped),
-
-                  // Capture Burst Effect
-                  if (engine.captureEventId > 0 && engine.lastCapturePos != null)
-                    _CaptureBurstOverlay(
-                      key: ValueKey('cap_${engine.captureEventId}'),
-                      center: Offset(
-                        engine.lastCapturePos![1] * cell + cell * 0.5,
-                        engine.lastCapturePos![0] * cell + cell * 0.5,
-                      ),
-                      color: engine.lastCaptureColor ?? MicahColors.neonLime,
-                      cell: cell,
-                    ),
-                ],
+    return RepaintBoundary(
+      child: AspectRatio(
+        aspectRatio: 1,
+        child: Container(
+          padding: const EdgeInsets.all(5),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(20),
+            color: MicahColors.midnightNavy,
+            border: Border.all(color: MicahColors.cyanHairline, width: 1.8),
+            boxShadow: [
+              BoxShadow(
+                color: MicahColors.electricCyan.withAlpha(55),
+                blurRadius: 16,
               ),
-            );
-          },
+            ],
+          ),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final size = constraints.maxWidth;
+              final cell = size / 15;
+              final movable = engine.movableTokens.toSet();
+
+              final Map<String, List<Token>> grouped = {};
+              for (final player in engine.activePlayers) {
+                for (final token in engine.tokens[player]!) {
+                  final pos = engine.tokenGridPosition(token);
+                  final key = '${pos[0].toStringAsFixed(1)}_${pos[1].toStringAsFixed(1)}';
+                  grouped.putIfAbsent(key, () => []).add(token);
+                }
+              }
+
+              final allTokens = <Token>[
+                for (final p in engine.activePlayers) ...engine.tokens[p]!,
+              ]..sort((a, b) {
+                  final aPri = (a == engine.hoppingToken ? 2 : (movable.contains(a) ? 1 : 0));
+                  final bPri = (b == engine.hoppingToken ? 2 : (movable.contains(b) ? 1 : 0));
+                  return aPri.compareTo(bPri);
+                });
+
+              return ClipRRect(
+                borderRadius: BorderRadius.circular(14),
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    RepaintBoundary(
+                      child: CustomPaint(
+                        size: Size(size, size),
+                        painter: _MicahBoardPainter(
+                          yardNames: {
+                            for (final c in engine.activePlayers) c: engine.playerName(c),
+                          },
+                        ),
+                      ),
+                    ),
+
+                    // Keyed Smooth Hopping 3D Tokens (ዜሮ መንቀጥቀጥ)
+                    for (final token in allTokens)
+                      _buildToken(token, cell, movable.contains(token), grouped),
+
+                    // Capture Burst Effect
+                    if (engine.captureEventId > 0 && engine.lastCapturePos != null)
+                      _CaptureBurstOverlay(
+                        key: ValueKey('cap_${engine.captureEventId}'),
+                        center: Offset(
+                          engine.lastCapturePos![1] * cell + cell * 0.5,
+                          engine.lastCapturePos![0] * cell + cell * 0.5,
+                        ),
+                        color: engine.lastCaptureColor ?? MicahColors.neonLime,
+                        cell: cell,
+                      ),
+                  ],
+                ),
+              );
+            },
+          ),
         ),
       ),
     );
@@ -115,6 +117,7 @@ class LudoBoardWidget extends StatelessWidget {
     final isHopping = engine.hoppingToken == token;
 
     return AnimatedPositioned(
+      key: ValueKey('tok_${token.owner.name}_${token.index}'),
       duration: const Duration(milliseconds: 135),
       curve: Curves.easeInOutCubic,
       left: pos[1] * cell + (cell - tokenW) / 2 + dx,
@@ -128,23 +131,82 @@ class LudoBoardWidget extends StatelessWidget {
                 engine.moveToken(token);
               }
             : null,
-        child: TweenAnimationBuilder<double>(
-          key: isHopping ? ValueKey('hop_${engine.hopTick}') : ValueKey('idle_${token.owner}_${token.index}'),
-          tween: Tween<double>(begin: 0.0, end: isHopping ? 1.0 : 0.0),
-          duration: const Duration(milliseconds: 135),
-          builder: (_, t, child) {
-            final lift = isHopping ? sin(pi * t) * cell * 0.45 : 0.0;
-            final scale = isHopping ? 1.0 + sin(pi * t) * 0.16 : 1.0;
-            return Transform.translate(
-              offset: Offset(0, -lift),
-              child: Transform.scale(scale: scale, child: child),
-            );
-          },
+        child: _SmoothTokenHop(
+          isHopping: isHopping,
+          hopTick: engine.hopTick,
+          cell: cell,
           child: CustomPaint(
             painter: _GlossyPawnPainter(color: color, highlighted: canTap),
           ),
         ),
       ),
+    );
+  }
+}
+
+/// ጠጠሩ ሳይፈርስና ሳይንቀጠቀጥ በለስላሳ ቅስት እንዲዘል የሚያደርግ Widget
+class _SmoothTokenHop extends StatefulWidget {
+  final bool isHopping;
+  final int hopTick;
+  final double cell;
+  final Widget child;
+
+  const _SmoothTokenHop({
+    required this.isHopping,
+    required this.hopTick,
+    required this.cell,
+    required this.child,
+  });
+
+  @override
+  State<_SmoothTokenHop> createState() => _SmoothTokenHopState();
+}
+
+class _SmoothTokenHopState extends State<_SmoothTokenHop>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 135),
+    );
+    if (widget.isHopping) {
+      _ctrl.forward(from: 0.0);
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _SmoothTokenHop oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.isHopping &&
+        (widget.hopTick != oldWidget.hopTick || !oldWidget.isHopping)) {
+      _ctrl.forward(from: 0.0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _ctrl,
+      builder: (_, child) {
+        final arc = sin(pi * _ctrl.value);
+        final lift = arc * widget.cell * 0.40;
+        final scale = 1.0 + arc * 0.14;
+        return Transform.translate(
+          offset: Offset(0, -lift),
+          child: Transform.scale(scale: scale, child: child),
+        );
+      },
+      child: widget.child,
     );
   }
 }
@@ -198,7 +260,6 @@ class _CaptureBurstPainter extends CustomPainter {
     final maxR = size.width * 0.48;
     final alpha = ((1.0 - progress) * 255).toInt().clamp(0, 255);
 
-    // 1. Expanding Neon Shockwave Ring
     canvas.drawCircle(
       c,
       maxR * progress,
@@ -208,14 +269,12 @@ class _CaptureBurstPainter extends CustomPainter {
         ..strokeWidth = 3.2 * (1.0 - progress) + 0.8,
     );
 
-    // 2. Inner Flash Ring
     canvas.drawCircle(
       c,
       maxR * progress * 0.65,
       Paint()..color = color.withAlpha((alpha * 0.45).toInt()),
     );
 
-    // 3. Radial Sparks (10 Particles)
     final sparkPaint = Paint()..color = Colors.white.withAlpha(alpha);
     final colorSpark = Paint()..color = color.withAlpha(alpha);
     for (int i = 0; i < 10; i++) {
