@@ -1,6 +1,7 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../../data/game_store.dart';
 import '../../engine/ludo_engine.dart';
 import '../../theme/micah_theme.dart';
 
@@ -17,12 +18,11 @@ class LudoBoardWidget extends StatelessWidget {
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(20),
           color: MicahColors.midnightNavy,
-          border: Border.all(color: MicahColors.electricCyan, width: 2.5),
+          border: Border.all(color: MicahColors.cyanHairline, width: 1.8),
           boxShadow: [
             BoxShadow(
-              color: MicahColors.electricCyan.withAlpha(110),
-              blurRadius: 20,
-              spreadRadius: 1,
+              color: MicahColors.electricCyan.withAlpha(55),
+              blurRadius: 16,
             ),
           ],
         ),
@@ -43,11 +43,16 @@ class LudoBoardWidget extends StatelessWidget {
 
             final allTokens = <Token>[
               for (final p in engine.activePlayers) ...engine.tokens[p]!,
-            ]..sort((a, b) => (movable.contains(a) ? 1 : 0).compareTo(movable.contains(b) ? 1 : 0));
+            ]..sort((a, b) {
+                final aPri = (a == engine.hoppingToken ? 2 : (movable.contains(a) ? 1 : 0));
+                final bPri = (b == engine.hoppingToken ? 2 : (movable.contains(b) ? 1 : 0));
+                return aPri.compareTo(bPri);
+              });
 
             return ClipRRect(
               borderRadius: BorderRadius.circular(14),
               child: Stack(
+                clipBehavior: Clip.none,
                 children: [
                   RepaintBoundary(
                     child: CustomPaint(
@@ -59,8 +64,22 @@ class LudoBoardWidget extends StatelessWidget {
                       ),
                     ),
                   ),
+
+                  // Smooth Hopping 3D Tokens
                   for (final token in allTokens)
                     _buildToken(token, cell, movable.contains(token), grouped),
+
+                  // Capture Burst Effect
+                  if (engine.captureEventId > 0 && engine.lastCapturePos != null)
+                    _CaptureBurstOverlay(
+                      key: ValueKey('cap_${engine.captureEventId}'),
+                      center: Offset(
+                        engine.lastCapturePos![1] * cell + cell * 0.5,
+                        engine.lastCapturePos![0] * cell + cell * 0.5,
+                      ),
+                      color: engine.lastCaptureColor ?? MicahColors.neonLime,
+                      cell: cell,
+                    ),
                 ],
               ),
             );
@@ -93,10 +112,11 @@ class LudoBoardWidget extends StatelessWidget {
     final tokenW = isStacked ? cell * 0.78 : cell * 1.02;
     final tokenH = isStacked ? cell * 0.92 : cell * 1.18;
     final color = engine.colorValue(token.owner);
+    final isHopping = engine.hoppingToken == token;
 
     return AnimatedPositioned(
-      duration: const Duration(milliseconds: 125),
-      curve: Curves.easeOutBack,
+      duration: const Duration(milliseconds: 135),
+      curve: Curves.easeInOutCubic,
       left: pos[1] * cell + (cell - tokenW) / 2 + dx,
       top: pos[0] * cell + (cell - tokenH) / 2 - cell * 0.1 + dy,
       width: tokenW,
@@ -104,16 +124,111 @@ class LudoBoardWidget extends StatelessWidget {
       child: GestureDetector(
         onTap: canTap
             ? () {
-                if (engine.hapticsEnabled) HapticFeedback.lightImpact();
+                if (GameStore.hapticsEnabled) HapticFeedback.lightImpact();
                 engine.moveToken(token);
               }
             : null,
-        child: CustomPaint(
-          painter: _GlossyPawnPainter(color: color, highlighted: canTap),
+        child: TweenAnimationBuilder<double>(
+          key: isHopping ? ValueKey('hop_${engine.hopTick}') : ValueKey('idle_${token.owner}_${token.index}'),
+          tween: Tween<double>(begin: 0.0, end: isHopping ? 1.0 : 0.0),
+          duration: const Duration(milliseconds: 135),
+          builder: (_, t, child) {
+            final lift = isHopping ? sin(pi * t) * cell * 0.45 : 0.0;
+            final scale = isHopping ? 1.0 + sin(pi * t) * 0.16 : 1.0;
+            return Transform.translate(
+              offset: Offset(0, -lift),
+              child: Transform.scale(scale: scale, child: child),
+            );
+          },
+          child: CustomPaint(
+            painter: _GlossyPawnPainter(color: color, highlighted: canTap),
+          ),
         ),
       ),
     );
   }
+}
+
+class _CaptureBurstOverlay extends StatelessWidget {
+  final Offset center;
+  final Color color;
+  final double cell;
+
+  const _CaptureBurstOverlay({
+    super.key,
+    required this.center,
+    required this.color,
+    required this.cell,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final box = cell * 3.4;
+    return Positioned(
+      left: center.dx - box / 2,
+      top: center.dy - box / 2,
+      width: box,
+      height: box,
+      child: IgnorePointer(
+        child: TweenAnimationBuilder<double>(
+          tween: Tween<double>(begin: 0.0, end: 1.0),
+          duration: const Duration(milliseconds: 520),
+          curve: Curves.easeOutCubic,
+          builder: (_, progress, __) {
+            if (progress >= 0.99) return const SizedBox.shrink();
+            return CustomPaint(
+              painter: _CaptureBurstPainter(progress: progress, color: color),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class _CaptureBurstPainter extends CustomPainter {
+  final double progress;
+  final Color color;
+
+  _CaptureBurstPainter({required this.progress, required this.color});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = Offset(size.width / 2, size.height / 2);
+    final maxR = size.width * 0.48;
+    final alpha = ((1.0 - progress) * 255).toInt().clamp(0, 255);
+
+    // 1. Expanding Neon Shockwave Ring
+    canvas.drawCircle(
+      c,
+      maxR * progress,
+      Paint()
+        ..color = MicahColors.neonLime.withAlpha(alpha)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3.2 * (1.0 - progress) + 0.8,
+    );
+
+    // 2. Inner Flash Ring
+    canvas.drawCircle(
+      c,
+      maxR * progress * 0.65,
+      Paint()..color = color.withAlpha((alpha * 0.45).toInt()),
+    );
+
+    // 3. Radial Sparks (10 Particles)
+    final sparkPaint = Paint()..color = Colors.white.withAlpha(alpha);
+    final colorSpark = Paint()..color = color.withAlpha(alpha);
+    for (int i = 0; i < 10; i++) {
+      final angle = (2 * pi * i) / 10;
+      final dist = maxR * (0.2 + progress * 0.8);
+      final pos = Offset(c.dx + cos(angle) * dist, c.dy + sin(angle) * dist);
+      final r = (1.0 - progress) * 4.2 + 1.0;
+      canvas.drawCircle(pos, r, i.isEven ? sparkPaint : colorSpark);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _CaptureBurstPainter old) => old.progress != progress;
 }
 
 class _GlossyPawnPainter extends CustomPainter {
@@ -128,7 +243,7 @@ class _GlossyPawnPainter extends CustomPainter {
 
     if (highlighted) {
       canvas.drawOval(
-        Rect.fromCenter(center: Offset(w / 2, h * 0.84), width: w * 0.94, height: h * 0.28),
+        Rect.fromCenter(center: Offset(w / 2, h * 0.84), width: w * 0.96, height: h * 0.28),
         Paint()
           ..color = MicahColors.neonLime
           ..style = PaintingStyle.stroke
@@ -199,6 +314,7 @@ class _GlossyPawnPainter extends CustomPainter {
   bool shouldRepaint(covariant _GlossyPawnPainter old) =>
       old.color != color || old.highlighted != highlighted;
 }
+
 class _MicahBoardPainter extends CustomPainter {
   final Map<PlayerColor, String> yardNames;
   _MicahBoardPainter({required this.yardNames});
@@ -302,7 +418,6 @@ class _MicahBoardPainter extends CustomPainter {
     drawYard(0, c * 9, MicahColors.ludoBlue, PlayerColor.blue, false);
     drawYard(c * 9, c * 9, MicahColors.ludoYellow, PlayerColor.yellow, false);
 
-    // መሃል 4 ትሪያንግሎች
     final center = Offset(c * 7.5, c * 7.5);
     void drawTri(Offset a, Offset b, Color col) {
       final path = Path()
@@ -319,7 +434,6 @@ class _MicahBoardPainter extends CustomPainter {
     drawTri(Offset(c * 9, c * 6), Offset(c * 9, c * 9), MicahColors.ludoYellow);
     drawTri(Offset(c * 6, c * 9), Offset(c * 9, c * 9), MicahColors.ludoBlue);
 
-    // የSafe Zone ኮከቦች እና የመግቢያ ቀስቶች (→ ↓ ← ↑)
     void drawSymbol(int r, int col, String sym, Color colr, double scale) {
       final tp = TextPainter(
         text: TextSpan(
