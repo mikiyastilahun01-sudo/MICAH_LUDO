@@ -1,4 +1,7 @@
+import 'dart:convert';
+import 'dart:math';
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../engine/ludo_engine.dart';
 
 enum AppLang { en, am }
@@ -27,10 +30,54 @@ class SavedMatchSnapshot {
     required this.currentTurnIdx,
     required this.diceValue,
   });
+
+  Map<String, dynamic> toJson() => {
+        'mode': mode.name,
+        'variant': variant.name,
+        'aiDifficulty': aiDifficulty.name,
+        'activePlayers': activePlayers.map((e) => e.name).toList(),
+        'bots': bots.map((e) => e.name).toList(),
+        'customNames': {for (final e in customNames.entries) e.key.name: e.value},
+        'tokenProgress': {for (final e in tokenProgress.entries) e.key.name: e.value},
+        'captures': {for (final e in captures.entries) e.key.name: e.value},
+        'currentTurnIdx': currentTurnIdx,
+        'diceValue': diceValue,
+      };
+
+  static PlayerColor _parseColor(String s) =>
+      PlayerColor.values.firstWhere((e) => e.name == s, orElse: () => PlayerColor.blue);
+
+  factory SavedMatchSnapshot.fromJson(Map<String, dynamic> j) {
+    final active = (j['activePlayers'] as List).map((e) => _parseColor(e.toString())).toList();
+    final botSet = (j['bots'] as List).map((e) => _parseColor(e.toString())).toSet();
+    final rawNames = Map<String, dynamic>.from(j['customNames'] ?? {});
+    final rawProg = Map<String, dynamic>.from(j['tokenProgress'] ?? {});
+    final rawCaps = Map<String, dynamic>.from(j['captures'] ?? {});
+
+    return SavedMatchSnapshot(
+      mode: GameMode.values.firstWhere((e) => e.name == j['mode'], orElse: () => GameMode.classic),
+      variant: RuleVariant.values.firstWhere((e) => e.name == j['variant'], orElse: () => RuleVariant.classic),
+      aiDifficulty: AiDifficulty.values.firstWhere(
+        (e) => e.name == j['aiDifficulty'],
+        orElse: () => AiDifficulty.medium,
+      ),
+      activePlayers: active,
+      bots: botSet,
+      customNames: {for (final e in rawNames.entries) _parseColor(e.key): e.value.toString()},
+      tokenProgress: {
+        for (final e in rawProg.entries)
+          _parseColor(e.key): (e.value as List).map((n) => (n as num).toInt()).toList(),
+      },
+      captures: {for (final e in rawCaps.entries) _parseColor(e.key): (e.value as num).toInt()},
+      currentTurnIdx: (j['currentTurnIdx'] as num?)?.toInt() ?? 0,
+      diceValue: (j['diceValue'] as num?)?.toInt() ?? 6,
+    );
+  }
 }
 
 class GameStore {
   static final ValueNotifier<int> notifier = ValueNotifier<int>(0);
+  static SharedPreferences? _prefs;
 
   // ቋንቋ (English ዋናው፣ አማርኛ ሁለተኛው)
   static AppLang lang = AppLang.en;
@@ -44,20 +91,117 @@ class GameStore {
   static int diamonds = 250;
   static int totalWins = 0;
 
-  // Preferences & AI
-  static AiDifficulty selectedAi = AiDifficulty.medium;
-  static bool dailyClaimed = false;
+  // Settings & Online
+  static AiDifficulty _selectedAi = AiDifficulty.medium;
+  static String _lastDailyDate = '';
   static bool hapticsEnabled = true;
   static bool sfxEnabled = true;
   static bool musicEnabled = true;
 
-  static SavedMatchSnapshot? savedMatch;
+  // የFirebase Realtime Database URL (ነጻ DB ከፈጠርክ እዚህ ወይም አፑ ውስጥ አስገባ)
+  static String onlineDbUrl = '';
+  static String localClientId = '';
+
+  static SavedMatchSnapshot? _savedMatch;
+
+  static AiDifficulty get selectedAi => _selectedAi;
+  static set selectedAi(AiDifficulty value) {
+    _selectedAi = value;
+    save();
+  }
+
+  static SavedMatchSnapshot? get savedMatch => _savedMatch;
+  static set savedMatch(SavedMatchSnapshot? value) {
+    _savedMatch = value;
+    save();
+  }
+
+  static bool get dailyClaimed => _lastDailyDate == _todayKey();
+  static set dailyClaimed(bool claimed) {
+    _lastDailyDate = claimed ? _todayKey() : '';
+    save();
+  }
 
   static bool get isQuickModeUnlocked => totalWins >= 2;
-  static bool get hasSavedMatch => savedMatch != null;
+  static bool get hasSavedMatch => _savedMatch != null;
+  static bool get isOnlineConfigured => onlineDbUrl.trim().startsWith('https://');
   static double get xpRatio => (xp.clamp(0, 100)) / 100.0;
 
-  static void notify() => notifier.value++;
+  static String _todayKey() {
+    final now = DateTime.now();
+    return '${now.year}-${now.month}-${now.day}';
+  }
+
+  static Future<void> init() async {
+    _prefs = await SharedPreferences.getInstance();
+    final p = _prefs!;
+
+    lang = p.getString('lang') == 'am' ? AppLang.am : AppLang.en;
+    playerName = p.getString('playerName') ?? 'Mickyas T';
+    flagEmoji = p.getString('flagEmoji') ?? '🇪🇹';
+    level = p.getInt('level') ?? 2;
+    xp = p.getInt('xp') ?? 40;
+    coins = p.getInt('coins') ?? 12500;
+    diamonds = p.getInt('diamonds') ?? 250;
+    totalWins = p.getInt('totalWins') ?? 0;
+    _lastDailyDate = p.getString('lastDailyDate') ?? '';
+    hapticsEnabled = p.getBool('hapticsEnabled') ?? true;
+    sfxEnabled = p.getBool('sfxEnabled') ?? true;
+    musicEnabled = p.getBool('musicEnabled') ?? true;
+    onlineDbUrl = p.getString('onlineDbUrl') ?? '';
+
+    final aiName = p.getString('selectedAi');
+    _selectedAi = AiDifficulty.values.firstWhere(
+      (e) => e.name == aiName,
+      orElse: () => AiDifficulty.medium,
+    );
+
+    localClientId = p.getString('localClientId') ?? '';
+    if (localClientId.isEmpty) {
+      localClientId = 'micah_${100000 + Random().nextInt(899999)}';
+      await p.setString('localClientId', localClientId);
+    }
+
+    final rawMatch = p.getString('savedMatch');
+    if (rawMatch != null && rawMatch.isNotEmpty) {
+      try {
+        _savedMatch = SavedMatchSnapshot.fromJson(
+          Map<String, dynamic>.from(jsonDecode(rawMatch)),
+        );
+      } catch (_) {
+        _savedMatch = null;
+      }
+    }
+  }
+
+  static Future<void> save() async {
+    final p = _prefs;
+    if (p == null) return;
+    await p.setString('lang', lang.name);
+    await p.setString('playerName', playerName);
+    await p.setString('flagEmoji', flagEmoji);
+    await p.setInt('level', level);
+    await p.setInt('xp', xp);
+    await p.setInt('coins', coins);
+    await p.setInt('diamonds', diamonds);
+    await p.setInt('totalWins', totalWins);
+    await p.setString('lastDailyDate', _lastDailyDate);
+    await p.setBool('hapticsEnabled', hapticsEnabled);
+    await p.setBool('sfxEnabled', sfxEnabled);
+    await p.setBool('musicEnabled', musicEnabled);
+    await p.setString('selectedAi', _selectedAi.name);
+    await p.setString('onlineDbUrl', onlineDbUrl.trim());
+    if (_savedMatch != null) {
+      await p.setString('savedMatch', jsonEncode(_savedMatch!.toJson()));
+    } else {
+      await p.remove('savedMatch');
+    }
+  }
+
+  static void notify() {
+    save();
+    notifier.value++;
+  }
 
   static void setLanguage(AppLang newLang) {
     if (lang == newLang) return;
@@ -67,6 +211,11 @@ class GameStore {
 
   static void setHaptics(bool value) {
     hapticsEnabled = value;
+    notify();
+  }
+
+  static void setOnlineDbUrl(String url) {
+    onlineDbUrl = url.trim().replaceAll(RegExp(r'/+$'), '');
     notify();
   }
 
