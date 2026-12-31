@@ -1,5 +1,5 @@
 name: micah_ludo
-description: Micah Ludo - Fast, smooth Ludo game for Android & iOS.
+description: MICAH LUDO - Fast, smooth Ludo game for Android & iOS.
 publish_to: 'none'
 version: 1.0.0+1
 
@@ -9,6 +9,7 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  audioplayers: ^6.1.0
 
 dev_dependencies:
   flutter_test:
