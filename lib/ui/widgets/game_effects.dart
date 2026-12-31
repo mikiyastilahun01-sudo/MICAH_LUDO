@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../../l10n/app_strings.dart';
 import '../../theme/micah_theme.dart';
 
-/// 1. ተፈጥሯዊ 3D Tumble & Bounce Dice Widget
+/// 1. ረጋ ያለና ተፈጥሯዊ 3D Dice Widget (ያለ መንቀጥቀጥ)
 class AnimatedRollingDice extends StatefulWidget {
   final int value;
   final bool isTurn;
@@ -31,7 +31,10 @@ class _AnimatedRollingDiceState extends State<AnimatedRollingDice>
   @override
   void initState() {
     super.initState();
-    _ctrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 340));
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 380),
+    );
   }
 
   @override
@@ -40,7 +43,11 @@ class _AnimatedRollingDiceState extends State<AnimatedRollingDice>
     if (widget.isRolling && !oldWidget.isRolling) {
       _ctrl.repeat();
     } else if (!widget.isRolling && oldWidget.isRolling) {
-      _ctrl.animateTo(1.0, duration: const Duration(milliseconds: 180), curve: Curves.elasticOut);
+      _ctrl.animateTo(
+        1.0,
+        duration: const Duration(milliseconds: 160),
+        curve: Curves.easeOut,
+      );
     }
   }
 
@@ -52,61 +59,63 @@ class _AnimatedRollingDiceState extends State<AnimatedRollingDice>
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: widget.canRoll ? widget.onTap : null,
-      child: AnimatedBuilder(
-        animation: _ctrl,
-        builder: (_, child) {
-          final t = _ctrl.value;
-          final angleZ = widget.isRolling ? sin(t * 2 * pi) * 0.42 : 0.0;
-          final tiltX = widget.isRolling ? cos(t * 2 * pi) * 0.35 : 0.0;
-          final bounceY = widget.isRolling ? -sin(t * pi).abs() * 7.0 : 0.0;
-          final scale = widget.isRolling ? 1.0 + sin(t * pi).abs() * 0.14 : 1.0;
+    return RepaintBoundary(
+      child: GestureDetector(
+        onTap: widget.canRoll ? widget.onTap : null,
+        child: AnimatedBuilder(
+          animation: _ctrl,
+          builder: (_, child) {
+            final t = _ctrl.value;
+            final angleZ = sin(t * 2 * pi) * 0.24;
+            final tiltX = sin(t * 2 * pi) * 0.20;
+            final bounceY = -sin(t * pi).abs() * 3.5;
+            final scale = 1.0 + sin(t * pi).abs() * 0.08;
 
-          final m = Matrix4.identity()
-            ..setEntry(3, 2, 0.002)
-            ..rotateX(tiltX)
-            ..rotateZ(angleZ);
+            final m = Matrix4.identity()
+              ..setEntry(3, 2, 0.0018)
+              ..rotateX(tiltX)
+              ..rotateZ(angleZ);
 
-          return Transform.translate(
-            offset: Offset(0, bounceY),
-            child: Transform.scale(
-              scale: scale,
-              child: Transform(
-                alignment: Alignment.center,
-                transform: m,
-                child: child,
+            return Transform.translate(
+              offset: Offset(0, bounceY),
+              child: Transform.scale(
+                scale: scale,
+                child: Transform(
+                  alignment: Alignment.center,
+                  transform: m,
+                  child: child,
+                ),
               ),
-            ),
-          );
-        },
-        child: Container(
-          width: 52,
-          height: 52,
-          padding: const EdgeInsets.all(6),
-          decoration: BoxDecoration(
-            color: widget.isTurn ? MicahColors.cardElevated : MicahColors.cardBg,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: widget.canRoll
-                  ? MicahColors.neonLime
-                  : (widget.isTurn ? MicahColors.electricCyan : MicahColors.subtleBorder),
-              width: widget.canRoll ? 2.0 : 1.2,
-            ),
-            boxShadow: widget.canRoll
-                ? [BoxShadow(color: MicahColors.neonLime.withAlpha(80), blurRadius: 12)]
-                : [],
-          ),
+            );
+          },
           child: Container(
-            padding: const EdgeInsets.all(3),
+            width: 52,
+            height: 52,
+            padding: const EdgeInsets.all(6),
             decoration: BoxDecoration(
-              color: widget.isTurn ? MicahColors.iceWhite : const Color(0xFF334155),
-              borderRadius: BorderRadius.circular(8),
+              color: widget.isTurn ? MicahColors.cardElevated : MicahColors.cardBg,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: widget.canRoll
+                    ? MicahColors.neonLime
+                    : (widget.isTurn ? MicahColors.electricCyan : MicahColors.subtleBorder),
+                width: widget.canRoll ? 2.0 : 1.2,
+              ),
+              boxShadow: widget.canRoll
+                  ? [BoxShadow(color: MicahColors.neonLime.withAlpha(80), blurRadius: 12)]
+                  : [],
             ),
-            child: CustomPaint(
-              painter: _DicePipsPainter(
-                value: widget.isTurn ? widget.value : 6,
-                dotColor: widget.isTurn ? MicahColors.midnightNavy : MicahColors.deepNavy,
+            child: Container(
+              padding: const EdgeInsets.all(3),
+              decoration: BoxDecoration(
+                color: widget.isTurn ? MicahColors.iceWhite : const Color(0xFF334155),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: CustomPaint(
+                painter: _DicePipsPainter(
+                  value: widget.isTurn ? widget.value : 6,
+                  dotColor: widget.isTurn ? MicahColors.midnightNavy : MicahColors.deepNavy,
+                ),
               ),
             ),
           ),
@@ -151,7 +160,7 @@ class _DicePipsPainter extends CustomPainter {
       old.value != value || old.dotColor != dotColor;
 }
 
-/// 2. 6 ሲወጣ የሚታይ Bonus Animation Badge
+/// 2. 6 ሲወጣ የሚታይ Bonus Animation Badge (Positioned.fill — ቦርዱን አያነቃንቅም)
 class SixBonusOverlay extends StatelessWidget {
   final int eventId;
   final Color accent;
@@ -164,60 +173,64 @@ class SixBonusOverlay extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (eventId == 0) return const SizedBox.shrink();
-    return IgnorePointer(
-      child: Center(
-        child: TweenAnimationBuilder<double>(
-          key: ValueKey('six_$eventId'),
-          tween: Tween<double>(begin: 0.0, end: 1.0),
-          duration: const Duration(milliseconds: 950),
-          builder: (_, t, __) {
-            if (t >= 0.99) return const SizedBox.shrink();
-            final scale = t < 0.22
-                ? Curves.elasticOut.transform((t / 0.22).clamp(0.0, 1.0))
-                : 1.0 + (t - 0.22) * 0.08;
-            final opacity = t < 0.7 ? 1.0 : (1.0 - (t - 0.7) / 0.3).clamp(0.0, 1.0);
-            final dy = t > 0.65 ? -(t - 0.65) * 75 : 0.0;
+    if (eventId == 0) {
+      return const Positioned.fill(child: IgnorePointer(child: SizedBox.shrink()));
+    }
+    return Positioned.fill(
+      child: IgnorePointer(
+        child: Center(
+          child: TweenAnimationBuilder<double>(
+            key: ValueKey('six_$eventId'),
+            tween: Tween<double>(begin: 0.0, end: 1.0),
+            duration: const Duration(milliseconds: 950),
+            builder: (_, t, __) {
+              if (t >= 0.99) return const SizedBox.shrink();
+              final scale = t < 0.22
+                  ? Curves.elasticOut.transform((t / 0.22).clamp(0.0, 1.0))
+                  : 1.0 + (t - 0.22) * 0.08;
+              final opacity = t < 0.7 ? 1.0 : (1.0 - (t - 0.7) / 0.3).clamp(0.0, 1.0);
+              final dy = t > 0.65 ? -(t - 0.65) * 75 : 0.0;
 
-            return Opacity(
-              opacity: opacity,
-              child: Transform.translate(
-                offset: Offset(0, dy),
-                child: Transform.scale(
-                  scale: scale.clamp(0.0, 1.35),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 11),
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [MicahColors.neonLime, MicahColors.electricCyan],
-                      ),
-                      borderRadius: BorderRadius.circular(28),
-                      border: Border.all(color: Colors.white, width: 2),
-                      boxShadow: [
-                        BoxShadow(color: accent.withAlpha(150), blurRadius: 22, spreadRadius: 2),
-                      ],
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const Icon(Icons.auto_awesome_rounded, color: MicahColors.midnightNavy, size: 22),
-                        const SizedBox(width: 8),
-                        Text(
-                          S.t('bonus_six_badge'),
-                          style: const TextStyle(
-                            color: MicahColors.midnightNavy,
-                            fontWeight: FontWeight.w900,
-                            fontSize: 16,
-                            letterSpacing: 0.8,
-                          ),
+              return Opacity(
+                opacity: opacity,
+                child: Transform.translate(
+                  offset: Offset(0, dy),
+                  child: Transform.scale(
+                    scale: scale.clamp(0.0, 1.35),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 11),
+                      decoration: BoxDecoration(
+                        gradient: const LinearGradient(
+                          colors: [MicahColors.neonLime, MicahColors.electricCyan],
                         ),
-                      ],
+                        borderRadius: BorderRadius.circular(28),
+                        border: Border.all(color: Colors.white, width: 2),
+                        boxShadow: [
+                          BoxShadow(color: accent.withAlpha(150), blurRadius: 22, spreadRadius: 2),
+                        ],
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Icon(Icons.auto_awesome_rounded, color: MicahColors.midnightNavy, size: 22),
+                          const SizedBox(width: 8),
+                          Text(
+                            S.t('bonus_six_badge'),
+                            style: const TextStyle(
+                              color: MicahColors.midnightNavy,
+                              fontWeight: FontWeight.w900,
+                              fontSize: 16,
+                              letterSpacing: 0.8,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
-              ),
-            );
-          },
+              );
+            },
+          ),
         ),
       ),
     );
