@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'data/game_store.dart';
 import 'theme/micah_theme.dart';
 import 'ui/screens/home_screen.dart';
 
@@ -20,13 +21,25 @@ class MicahLudoApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'MICAH LUDO',
-      debugShowCheckedModeBanner: false,
-      theme: ThemeData.dark(useMaterial3: true).copyWith(
-        scaffoldBackgroundColor: MicahColors.midnightNavy,
+    return ValueListenableBuilder<int>(
+      valueListenable: GameStore.notifier,
+      builder: (_, __, ___) => MaterialApp(
+        title: 'MICAH LUDO',
+        debugShowCheckedModeBanner: false,
+        theme: ThemeData.dark(useMaterial3: true).copyWith(
+          scaffoldBackgroundColor: MicahColors.midnightNavy,
+          colorScheme: const ColorScheme.dark(
+            primary: MicahColors.electricBlue,
+            secondary: MicahColors.electricCyan,
+            surface: MicahColors.cardBg,
+          ),
+          textTheme: ThemeData.dark().textTheme.apply(
+            bodyColor: MicahColors.iceWhite,
+            displayColor: MicahColors.iceWhite,
+          ),
+        ),
+        home: const HomeScreen(),
       ),
-      home: const HomeScreen(),
     );
   }
 }
