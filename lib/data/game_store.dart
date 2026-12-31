@@ -6,6 +6,7 @@ enum AppLang { en, am }
 class SavedMatchSnapshot {
   final GameMode mode;
   final RuleVariant variant;
+  final AiDifficulty aiDifficulty;
   final List<PlayerColor> activePlayers;
   final Set<PlayerColor> bots;
   final Map<PlayerColor, String> customNames;
@@ -17,6 +18,7 @@ class SavedMatchSnapshot {
   SavedMatchSnapshot({
     required this.mode,
     required this.variant,
+    required this.aiDifficulty,
     required this.activePlayers,
     required this.bots,
     required this.customNames,
@@ -37,12 +39,13 @@ class GameStore {
   static String playerName = 'Mickyas T';
   static String flagEmoji = '🇪🇹';
   static int level = 2;
-  static int xp = 40; // ከ100
+  static int xp = 40;
   static int coins = 12500;
   static int diamonds = 250;
   static int totalWins = 0;
 
-  // Settings & Controls
+  // Preferences & AI
+  static AiDifficulty selectedAi = AiDifficulty.medium;
   static bool dailyClaimed = false;
   static bool hapticsEnabled = true;
   static bool sfxEnabled = true;
