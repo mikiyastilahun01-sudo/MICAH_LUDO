@@ -31,6 +31,10 @@ class LudoEngine extends ChangeNotifier {
   final Map<PlayerColor, String> customNames;
   final bool hapticsEnabled;
 
+  // === Phase 4 Online Multiplayer Support ===
+  final PlayerColor? localOnlineColor;
+  final void Function(Map<String, dynamic> state)? onOnlineSync;
+
   final Random _rng = Random();
   late Map<PlayerColor, List<Token>> tokens;
   late Map<PlayerColor, int> captures;
@@ -56,6 +60,8 @@ class LudoEngine extends ChangeNotifier {
   String? winnerLabel;
 
   int get tokensNeededToWin => variant == RuleVariant.quick ? 2 : 4;
+  bool get isOnline => localOnlineColor != null;
+  bool get isLocalPlayersTurn => !isOnline || currentPlayer == localOnlineColor;
 
   static const List<List<int>> mainPath = [
     [6, 1], [6, 2], [6, 3], [6, 4], [6, 5],
@@ -103,9 +109,10 @@ class LudoEngine extends ChangeNotifier {
     required this.customNames,
     this.aiDifficulty = AiDifficulty.medium,
     this.hapticsEnabled = true,
+    this.localOnlineColor,
+    this.onOnlineSync,
     SavedMatchSnapshot? restoreFrom,
   }) {
-    statusMessage = S.t('tap_dice');
     if (restoreFrom != null) {
       tokens = {
         for (final c in activePlayers)
@@ -121,7 +128,11 @@ class LudoEngine extends ChangeNotifier {
       _initTokens();
     }
 
-    if (bots.contains(currentPlayer)) {
+    statusMessage = isOnline
+        ? (isLocalPlayersTurn ? S.t('online_your_turn') : S.t('online_waiting_turn'))
+        : S.t('tap_dice');
+
+    if (!isOnline && bots.contains(currentPlayer)) {
       Future.delayed(const Duration(milliseconds: 650), rollDice);
     }
   }
@@ -158,6 +169,95 @@ class LudoEngine extends ChangeNotifier {
     );
   }
 
+  Map<String, dynamic> exportOnlineState() => {
+        'currentTurnIdx': currentTurnIdx,
+        'diceValue': diceValue,
+        'consecutiveSixes': consecutiveSixes,
+        'hasRolled': hasRolled,
+        'winnerLabel': winnerLabel,
+        'captureEventId': captureEventId,
+        'sixBonusEventId': sixBonusEventId,
+        'tokens': {
+          for (final c in activePlayers) c.name: tokens[c]!.map((t) => t.progress).toList(),
+        },
+        'captures': {
+          for (final c in activePlayers) c.name: captures[c] ?? 0,
+        },
+      };
+
+  void applyRemoteState(Map<String, dynamic> state) {
+    if (_disposed || isRolling || isMoving) return;
+
+    final nextTurn = ((state['currentTurnIdx'] as num?)?.toInt() ?? 0) % activePlayers.length;
+    final nextDice = (state['diceValue'] as num?)?.toInt() ?? diceValue;
+    final nextRolled = state['hasRolled'] == true;
+    final nextCapId = (state['captureEventId'] as num?)?.toInt() ?? captureEventId;
+    final nextSixId = (state['sixBonusEventId'] as num?)?.toInt() ?? sixBonusEventId;
+    final nextWinner = state['winnerLabel']?.toString();
+
+    bool movedAny = false;
+    final rawTokens = Map<String, dynamic>.from(state['tokens'] ?? {});
+    for (final c in activePlayers) {
+      final list = rawTokens[c.name];
+      if (list is List && list.length == 4) {
+        for (int i = 0; i < 4; i++) {
+          final newP = (list[i] as num).toInt();
+          if (tokens[c]![i].progress != newP) {
+            tokens[c]![i].progress = newP;
+            movedAny = true;
+          }
+        }
+      }
+    }
+
+    final rawCaps = Map<String, dynamic>.from(state['captures'] ?? {});
+    for (final c in activePlayers) {
+      if (rawCaps.containsKey(c.name)) {
+        captures[c] = (rawCaps[c.name] as num).toInt();
+      }
+    }
+
+    if (nextDice != diceValue || (nextRolled && !hasRolled)) {
+      SoundManager.instance.playDiceRoll();
+    }
+    if (movedAny) {
+      SoundManager.instance.playStep();
+    }
+    if (nextCapId > captureEventId) {
+      captureEventId = nextCapId;
+      SoundManager.instance.playCapture();
+    }
+    if (nextSixId > sixBonusEventId) {
+      sixBonusEventId = nextSixId;
+      lastSixColor = colorValue(activePlayers[nextTurn]);
+      SoundManager.instance.playSixBonus();
+    }
+    if (nextWinner != null && nextWinner.isNotEmpty && winnerLabel == null) {
+      winnerLabel = nextWinner;
+      SoundManager.instance.playWin();
+    }
+
+    currentTurnIdx = nextTurn;
+    diceValue = nextDice;
+    consecutiveSixes = (state['consecutiveSixes'] as num?)?.toInt() ?? 0;
+    hasRolled = nextRolled;
+
+    if (winnerLabel != null) {
+      statusMessage = winnerLabel!;
+    } else if (isLocalPlayersTurn) {
+      statusMessage = hasRolled ? S.t('select_token') : S.t('online_your_turn');
+    } else {
+      statusMessage = '${playerName(currentPlayer)} — ${S.t('online_waiting_turn')}';
+    }
+    _safeNotify();
+  }
+
+  void _emitOnline() {
+    if (isOnline && onOnlineSync != null) {
+      onOnlineSync!(exportOnlineState());
+    }
+  }
+
   void resetGame() {
     currentTurnIdx = 0;
     diceValue = 6;
@@ -169,10 +269,13 @@ class LudoEngine extends ChangeNotifier {
     captureEventId = 0;
     sixBonusEventId = 0;
     winnerLabel = null;
-    statusMessage = S.t('tap_dice');
     _initTokens();
+    statusMessage = isOnline
+        ? (isLocalPlayersTurn ? S.t('online_your_turn') : S.t('online_waiting_turn'))
+        : S.t('tap_dice');
     _safeNotify();
-    if (bots.contains(currentPlayer)) {
+    if (isOnline) _emitOnline();
+    if (!isOnline && bots.contains(currentPlayer)) {
       Future.delayed(const Duration(milliseconds: 650), rollDice);
     }
   }
@@ -188,7 +291,7 @@ class LudoEngine extends ChangeNotifier {
   }
 
   PlayerColor get currentPlayer => activePlayers[currentTurnIdx];
-  bool get isCurrentPlayerBot => bots.contains(currentPlayer);
+  bool get isCurrentPlayerBot => !isOnline && bots.contains(currentPlayer);
 
   String playerName(PlayerColor c) {
     final name = customNames[c];
@@ -271,19 +374,20 @@ class LudoEngine extends ChangeNotifier {
   }
 
   List<Token> get movableTokens {
-    if (!hasRolled || isMoving || winnerLabel != null) return [];
+    if (!hasRolled || isMoving || winnerLabel != null || !isLocalPlayersTurn) return [];
     return tokens[controllableColor]!.where((t) => canMove(t, diceValue)).toList();
   }
 
   Future<void> rollDice() async {
-    if (hasRolled || isRolling || isMoving || winnerLabel != null || _disposed) return;
+    if (hasRolled || isRolling || isMoving || winnerLabel != null || _disposed || !isLocalPlayersTurn) {
+      return;
+    }
 
     isRolling = true;
     statusMessage = S.t('rolling_dice');
     SoundManager.instance.playDiceRoll();
     _safeNotify();
 
-    // ተፈጥሯዊ የፍጥነት ቅነሳ (Natural Deceleration Tumble)
     const delays = [40, 45, 50, 60, 75, 95, 115];
     for (final ms in delays) {
       if (_disposed) return;
@@ -305,7 +409,6 @@ class LudoEngine extends ChangeNotifier {
         _nextTurn();
         return;
       }
-      // 6 Bonus Effect + Sound
       sixBonusEventId++;
       lastSixColor = colorValue(currentPlayer);
       SoundManager.instance.playSixBonus();
@@ -335,6 +438,7 @@ class LudoEngine extends ChangeNotifier {
     } else {
       statusMessage = S.t('select_token');
       _safeNotify();
+      _emitOnline();
     }
   }
 
@@ -450,7 +554,9 @@ class LudoEngine extends ChangeNotifier {
   }
 
   Future<void> moveToken(Token t) async {
-    if (!hasRolled || isMoving || !canMove(t, diceValue) || _disposed) return;
+    if (!hasRolled || isMoving || !canMove(t, diceValue) || _disposed || !isLocalPlayersTurn) {
+      return;
+    }
 
     hasRolled = false;
     isMoving = true;
@@ -485,7 +591,6 @@ class LudoEngine extends ChangeNotifier {
       if (GameStore.hapticsEnabled) HapticFeedback.mediumImpact();
     }
 
-    // የተቃራኒ ጠጠር መብላት + Capture Burst Effect
     if (t.progress <= 50) {
       final idx = (startOffsets[t.owner]! + t.progress) % 52;
       if (!safeSquares.contains(idx)) {
@@ -517,10 +622,11 @@ class LudoEngine extends ChangeNotifier {
     _checkWinner();
 
     if (winnerLabel != null) {
-      GameStore.savedMatch = null;
+      if (!isOnline) GameStore.savedMatch = null;
       statusMessage = winnerLabel!;
       SoundManager.instance.playWin();
       _safeNotify();
+      _emitOnline();
       return;
     }
 
@@ -529,6 +635,7 @@ class LudoEngine extends ChangeNotifier {
           ? S.t('captured_bonus')
           : (t.isHome ? S.t('home_bonus') : S.t('six_bonus'));
       _safeNotify();
+      _emitOnline();
       if (isCurrentPlayerBot) {
         await Future.delayed(const Duration(milliseconds: 520));
         rollDice();
@@ -559,6 +666,15 @@ class LudoEngine extends ChangeNotifier {
     hasRolled = false;
     consecutiveSixes = 0;
     currentTurnIdx = (currentTurnIdx + 1) % activePlayers.length;
+    if (isOnline) {
+      statusMessage = isLocalPlayersTurn
+          ? S.t('online_your_turn')
+          : '${playerName(currentPlayer)} — ${S.t('online_waiting_turn')}';
+      _safeNotify();
+      _emitOnline();
+      return;
+    }
+
     statusMessage = isCurrentPlayerBot
         ? '${playerName(currentPlayer)} ${S.t('bot_playing')}'
         : '${playerName(currentPlayer)} ${S.t('turn_suffix')}';
