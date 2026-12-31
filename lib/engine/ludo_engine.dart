@@ -1,5 +1,7 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../audio/sound_manager.dart';
 import '../data/game_store.dart';
 import '../l10n/app_strings.dart';
 import '../theme/micah_theme.dart';
@@ -40,6 +42,15 @@ class LudoEngine extends ChangeNotifier {
   bool isRolling = false;
   bool isMoving = false;
   bool _disposed = false;
+
+  // === Phase 3 Animation & Effect Signals ===
+  Token? hoppingToken;
+  int hopTick = 0;
+  int captureEventId = 0;
+  List<double>? lastCapturePos;
+  Color? lastCaptureColor;
+  int sixBonusEventId = 0;
+  Color? lastSixColor;
 
   String statusMessage = '';
   String? winnerLabel;
@@ -154,6 +165,9 @@ class LudoEngine extends ChangeNotifier {
     hasRolled = false;
     isRolling = false;
     isMoving = false;
+    hoppingToken = null;
+    captureEventId = 0;
+    sixBonusEventId = 0;
     winnerLabel = null;
     statusMessage = S.t('tap_dice');
     _initTokens();
@@ -266,13 +280,16 @@ class LudoEngine extends ChangeNotifier {
 
     isRolling = true;
     statusMessage = S.t('rolling_dice');
+    SoundManager.instance.playDiceRoll();
     _safeNotify();
 
-    for (int i = 0; i < 7; i++) {
+    // ተፈጥሯዊ የፍጥነት ቅነሳ (Natural Deceleration Tumble)
+    const delays = [40, 45, 50, 60, 75, 95, 115];
+    for (final ms in delays) {
       if (_disposed) return;
       diceValue = _rng.nextInt(6) + 1;
       _safeNotify();
-      await Future.delayed(const Duration(milliseconds: 52));
+      await Future.delayed(Duration(milliseconds: ms));
     }
 
     if (_disposed) return;
@@ -288,6 +305,11 @@ class LudoEngine extends ChangeNotifier {
         _nextTurn();
         return;
       }
+      // 6 Bonus Effect + Sound
+      sixBonusEventId++;
+      lastSixColor = colorValue(currentPlayer);
+      SoundManager.instance.playSixBonus();
+      if (GameStore.hapticsEnabled) HapticFeedback.mediumImpact();
     } else {
       consecutiveSixes = 0;
     }
@@ -316,21 +338,14 @@ class LudoEngine extends ChangeNotifier {
     }
   }
 
-  // === 3-Tier AI Decision Engine ===
   Token _chooseAiMove(List<Token> moves) {
     if (moves.length == 1) return moves.first;
-
     switch (aiDifficulty) {
       case AiDifficulty.beginner:
-        // 70% የዘፈቀደ ምርጫ፣ 30% መደበኛ
-        if (_rng.nextDouble() < 0.70) {
-          return moves[_rng.nextInt(moves.length)];
-        }
+        if (_rng.nextDouble() < 0.70) return moves[_rng.nextInt(moves.length)];
         return _chooseMediumMove(moves);
-
       case AiDifficulty.medium:
         return _chooseMediumMove(moves);
-
       case AiDifficulty.expert:
         return _chooseExpertMove(moves);
     }
@@ -369,51 +384,28 @@ class LudoEngine extends ChangeNotifier {
       double score = 0;
       final nextProg = t.isInYard ? 0 : t.progress + diceValue;
 
-      // 1. አሁን ካለበት አደጋ መሸሽ (1–6 ርቀት ላይ ተቃራኒ ካለ)
       if (!t.isInYard && t.progress <= 50) {
         final curGlobal = (startOffsets[t.owner]! + t.progress) % 52;
-        if (_isThreatened(curGlobal, t.owner)) {
-          score += 75 + t.progress * 0.8;
-        }
-        if (safeSquares.contains(curGlobal)) {
-          score -= 18; // ከSafe Zone ያለምክንያት መውጣትን መቀነስ
-        }
+        if (_isThreatened(curGlobal, t.owner)) score += 75 + t.progress * 0.8;
+        if (safeSquares.contains(curGlobal)) score -= 18;
       }
 
-      // 2. ቤት መግባት (Home)
       if (nextProg == 56) {
         score += 135;
-      }
-      // 3. ወደ Home Column መግባት (ሙሉ በሙሉ Safe)
-      else if (nextProg > 50) {
+      } else if (nextProg > 50) {
         score += 90 + (nextProg - 50) * 4;
-      }
-      // 4. ዋና መስመር ላይ መንቀሳቀስ
-      else {
+      } else {
         final targetGlobal = (startOffsets[t.owner]! + nextProg) % 52;
-
-        // ከYard መውጣት
-        if (t.isInYard) {
-          score += 55;
-        }
-
-        // ተቃራኒ መብላት (ሩቅ የሄደ ተቃራኒ ከሆነ ትልቅ ቅድሚያ)
+        if (t.isInYard) score += 55;
         if (!safeSquares.contains(targetGlobal)) {
           final victim = _bestOpponentAt(targetGlobal, t.owner);
-          if (victim != null) {
-            score += 140 + victim.progress * 1.6;
-          }
+          if (victim != null) score += 140 + victim.progress * 1.6;
         }
-
-        // Safe Zone ላይ ማረፍ
         if (safeSquares.contains(targetGlobal)) {
           score += 52;
         } else if (_isThreatened(targetGlobal, t.owner)) {
-          // አደገኛ ቦታ ላይ ማረፍ ቅጣት
           score -= (60 + nextProg * 0.7);
         }
-
-        // ወደፊት መግፋት
         score += nextProg * 0.55;
       }
 
@@ -450,9 +442,7 @@ class LudoEngine extends ChangeNotifier {
         if (!other.isInYard && other.progress <= 50) {
           final oppGlobal = (startOffsets[other.owner]! + other.progress) % 52;
           final dist = (globalIdx - oppGlobal + 52) % 52;
-          if (dist >= 1 && dist <= 6 && (other.progress + dist) <= 50) {
-            return true;
-          }
+          if (dist >= 1 && dist <= 6 && (other.progress + dist) <= 50) return true;
         }
       }
     }
@@ -464,25 +454,38 @@ class LudoEngine extends ChangeNotifier {
 
     hasRolled = false;
     isMoving = true;
+    hoppingToken = t;
     _safeNotify();
 
     if (t.isInYard) {
       t.progress = 0;
+      hopTick++;
+      SoundManager.instance.playStep();
       _safeNotify();
-      await Future.delayed(const Duration(milliseconds: 170));
+      await Future.delayed(const Duration(milliseconds: 210));
     } else {
       for (int s = 0; s < diceValue; s++) {
         if (_disposed) return;
         t.progress += 1;
+        hopTick++;
+        SoundManager.instance.playStep();
         _safeNotify();
-        await Future.delayed(const Duration(milliseconds: 115));
+        await Future.delayed(const Duration(milliseconds: 145));
       }
     }
 
+    hoppingToken = null;
     if (_disposed) return;
+
     bool bonusTurn = (diceValue == 6 || t.isHome);
     bool captured = false;
 
+    if (t.isHome) {
+      SoundManager.instance.playHome();
+      if (GameStore.hapticsEnabled) HapticFeedback.mediumImpact();
+    }
+
+    // የተቃራኒ ጠጠር መብላት + Capture Burst Effect
     if (t.progress <= 50) {
       final idx = (startOffsets[t.owner]! + t.progress) % 52;
       if (!safeSquares.contains(idx)) {
@@ -491,6 +494,9 @@ class LudoEngine extends ChangeNotifier {
           for (final other in entry.value) {
             if (!other.isInYard && other.progress <= 50) {
               if ((startOffsets[other.owner]! + other.progress) % 52 == idx) {
+                lastCapturePos = tokenGridPosition(other);
+                lastCaptureColor = colorValue(other.owner);
+                captureEventId++;
                 other.progress = -1;
                 captures[t.owner] = (captures[t.owner] ?? 0) + 1;
                 captured = true;
@@ -502,12 +508,18 @@ class LudoEngine extends ChangeNotifier {
       }
     }
 
+    if (captured) {
+      SoundManager.instance.playCapture();
+      if (GameStore.hapticsEnabled) HapticFeedback.heavyImpact();
+    }
+
     isMoving = false;
     _checkWinner();
 
     if (winnerLabel != null) {
       GameStore.savedMatch = null;
       statusMessage = winnerLabel!;
+      SoundManager.instance.playWin();
       _safeNotify();
       return;
     }
@@ -518,7 +530,7 @@ class LudoEngine extends ChangeNotifier {
           : (t.isHome ? S.t('home_bonus') : S.t('six_bonus'));
       _safeNotify();
       if (isCurrentPlayerBot) {
-        await Future.delayed(const Duration(milliseconds: 480));
+        await Future.delayed(const Duration(milliseconds: 520));
         rollDice();
       }
     } else {
