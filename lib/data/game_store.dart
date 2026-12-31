@@ -79,6 +79,9 @@ class GameStore {
   static final ValueNotifier<int> notifier = ValueNotifier<int>(0);
   static SharedPreferences? _prefs;
 
+  // ቋሚ የMICAH LUDO Firebase Realtime Database ሰርቨር
+  static const String defaultOnlineDbUrl = 'https://micah-ludo-default-rtdb.firebaseio.com';
+
   // ቋንቋ (English ዋናው፣ አማርኛ ሁለተኛው)
   static AppLang lang = AppLang.en;
 
@@ -98,8 +101,7 @@ class GameStore {
   static bool sfxEnabled = true;
   static bool musicEnabled = true;
 
-  // የFirebase Realtime Database URL (ነጻ DB ከፈጠርክ እዚህ ወይም አፑ ውስጥ አስገባ)
-  static String onlineDbUrl = '';
+  static String onlineDbUrl = defaultOnlineDbUrl;
   static String localClientId = '';
 
   static SavedMatchSnapshot? _savedMatch;
@@ -124,7 +126,8 @@ class GameStore {
 
   static bool get isQuickModeUnlocked => totalWins >= 2;
   static bool get hasSavedMatch => _savedMatch != null;
-  static bool get isOnlineConfigured => onlineDbUrl.trim().startsWith('https://');
+  static bool get isOnlineConfigured =>
+      onlineDbUrl.trim().toLowerCase().startsWith('https://');
   static double get xpRatio => (xp.clamp(0, 100)) / 100.0;
 
   static String _todayKey() {
@@ -148,7 +151,9 @@ class GameStore {
     hapticsEnabled = p.getBool('hapticsEnabled') ?? true;
     sfxEnabled = p.getBool('sfxEnabled') ?? true;
     musicEnabled = p.getBool('musicEnabled') ?? true;
-    onlineDbUrl = p.getString('onlineDbUrl') ?? '';
+
+    final savedUrl = (p.getString('onlineDbUrl') ?? '').trim();
+    onlineDbUrl = savedUrl.isEmpty ? defaultOnlineDbUrl : savedUrl;
 
     final aiName = p.getString('selectedAi');
     _selectedAi = AiDifficulty.values.firstWhere(
@@ -215,7 +220,8 @@ class GameStore {
   }
 
   static void setOnlineDbUrl(String url) {
-    onlineDbUrl = url.trim().replaceAll(RegExp(r'/+$'), '');
+    final cleaned = url.trim().replaceAll(RegExp(r'/+$'), '');
+    onlineDbUrl = cleaned.isEmpty ? defaultOnlineDbUrl : cleaned;
     notify();
   }
 
