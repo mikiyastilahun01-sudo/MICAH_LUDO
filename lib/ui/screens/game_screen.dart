@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../../audio/sound_manager.dart';
 import '../../data/game_store.dart';
 import '../../engine/ludo_engine.dart';
 import '../../l10n/app_strings.dart';
 import '../../theme/micah_theme.dart';
+import '../widgets/game_effects.dart';
 import '../widgets/ludo_board.dart';
 import '../widgets/setup_dialogs.dart';
 
@@ -148,167 +150,184 @@ class _GameScreenState extends State<GameScreen> {
             listenable: engine,
             builder: (context, _) {
               final turnColor = engine.colorValue(engine.currentPlayer);
-              return Column(
+              return Stack(
                 children: [
-                  // 1. Top Status & AI Level Bar
-                  Padding(
-                    padding: EdgeInsets.fromLTRB(12, compact ? 4 : 8, 12, 4),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                            decoration: MicahColors.surfaceCard(
-                              borderColor: turnColor.withAlpha(180),
-                              radius: 14,
-                            ),
-                            child: Row(
-                              children: [
-                                Container(
-                                  width: 10,
-                                  height: 10,
-                                  decoration: BoxDecoration(color: turnColor, shape: BoxShape.circle),
+                  Column(
+                    children: [
+                      // 1. Top Status & AI Badge
+                      Padding(
+                        padding: EdgeInsets.fromLTRB(12, compact ? 4 : 8, 12, 4),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                                decoration: MicahColors.surfaceCard(
+                                  borderColor: turnColor.withAlpha(180),
+                                  radius: 14,
                                 ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Text(
-                                    engine.statusMessage,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      color: MicahColors.iceWhite,
-                                      fontWeight: FontWeight.w700,
-                                      fontSize: 12.5,
+                                child: Row(
+                                  children: [
+                                    Container(
+                                      width: 10,
+                                      height: 10,
+                                      decoration: BoxDecoration(color: turnColor, shape: BoxShape.circle),
                                     ),
-                                  ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        engine.statusMessage,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          color: MicahColors.iceWhite,
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 12.5,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        if (widget.bots.isNotEmpty) ...[
-                          const SizedBox(width: 8),
-                          Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                            decoration: MicahColors.surfaceCard(
-                              borderColor: MicahColors.cyanHairline,
-                              radius: 14,
-                            ),
-                            child: Text(
-                              _aiBadgeText,
-                              style: const TextStyle(
-                                color: MicahColors.neonLime,
-                                fontWeight: FontWeight.w800,
-                                fontSize: 11,
                               ),
                             ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-
-                  const Spacer(),
-
-                  // 2. Top Corner Docks (Red & Green)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        _cornerPlayerDock(PlayerColor.red, isRightSide: false),
-                        _cornerPlayerDock(PlayerColor.green, isRightSide: true),
-                      ],
-                    ),
-                  ),
-
-                  // 3. Responsive Ludo Board
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 460),
-                      child: LudoBoardWidget(engine: engine),
-                    ),
-                  ),
-
-                  // 4. Bottom Corner Docks (Blue & Yellow)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        _cornerPlayerDock(PlayerColor.blue, isRightSide: false),
-                        _cornerPlayerDock(PlayerColor.yellow, isRightSide: true),
-                      ],
-                    ),
-                  ),
-
-                  const Spacer(),
-
-                  // Winner Action
-                  if (engine.winnerLabel != null)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: FilledButton.icon(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: MicahColors.neonLime,
-                          foregroundColor: MicahColors.midnightNavy,
-                        ),
-                        onPressed: () {
-                          _rewardHandled = false;
-                          engine.resetGame();
-                        },
-                        icon: const Icon(Icons.replay_rounded),
-                        label: Text(
-                          S.t('play_again_reward'),
-                          style: const TextStyle(fontWeight: FontWeight.w900),
-                        ),
-                      ),
-                    ),
-
-                  // 5. Clean Bottom Control Bar
-                  Padding(
-                    padding: EdgeInsets.fromLTRB(12, 4, 12, compact ? 8 : 12),
-                    child: Row(
-                      children: [
-                        InkWell(
-                          onTap: _showRankingDialog,
-                          borderRadius: BorderRadius.circular(14),
-                          child: Container(
-                            height: 44,
-                            padding: const EdgeInsets.symmetric(horizontal: 14),
-                            decoration: MicahColors.surfaceCard(borderColor: MicahColors.subtleBorder, radius: 14),
-                            child: Row(
-                              children: [
-                                const Icon(Icons.emoji_events_rounded, color: MicahColors.royalGold, size: 19),
-                                const SizedBox(width: 6),
-                                Text(
-                                  S.t('ranking_short'),
+                            if (widget.bots.isNotEmpty) ...[
+                              const SizedBox(width: 8),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                                decoration: MicahColors.surfaceCard(
+                                  borderColor: MicahColors.cyanHairline,
+                                  radius: 14,
+                                ),
+                                child: Text(
+                                  _aiBadgeText,
                                   style: const TextStyle(
-                                    color: MicahColors.iceWhite,
+                                    color: MicahColors.neonLime,
                                     fontWeight: FontWeight.w800,
-                                    fontSize: 12,
+                                    fontSize: 11,
                                   ),
                                 ),
-                              ],
-                            ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+
+                      const Spacer(),
+
+                      // 2. Top Corner Docks
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            _cornerPlayerDock(PlayerColor.red, isRightSide: false),
+                            _cornerPlayerDock(PlayerColor.green, isRightSide: true),
+                          ],
+                        ),
+                      ),
+
+                      // 3. Responsive Board + 6 Bonus Pop-up
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 10),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 460),
+                          child: Stack(
+                            alignment: Alignment.center,
+                            children: [
+                              LudoBoardWidget(engine: engine),
+                              SixBonusOverlay(
+                                eventId: engine.sixBonusEventId,
+                                accent: engine.lastSixColor ?? MicahColors.neonLime,
+                              ),
+                            ],
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        _iconBtn(Icons.help_outline_rounded, () => showLudoRulesDialog(context)),
-                        const Spacer(),
-                        _iconBtn(Icons.refresh_rounded, () {
-                          _rewardHandled = false;
-                          engine.resetGame();
-                        }),
-                        const SizedBox(width: 8),
-                        _iconBtn(Icons.arrow_back_rounded, () {
-                          widget.onFinished?.call();
-                          Navigator.pop(context);
-                        }),
-                      ],
-                    ),
+                      ),
+
+                      // 4. Bottom Corner Docks
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            _cornerPlayerDock(PlayerColor.blue, isRightSide: false),
+                            _cornerPlayerDock(PlayerColor.yellow, isRightSide: true),
+                          ],
+                        ),
+                      ),
+
+                      const Spacer(),
+
+                      // 5. Bottom Control Bar (+ Quick Sound Toggle)
+                      Padding(
+                        padding: EdgeInsets.fromLTRB(12, 4, 12, compact ? 8 : 12),
+                        child: Row(
+                          children: [
+                            InkWell(
+                              onTap: _showRankingDialog,
+                              borderRadius: BorderRadius.circular(14),
+                              child: Container(
+                                height: 44,
+                                padding: const EdgeInsets.symmetric(horizontal: 14),
+                                decoration: MicahColors.surfaceCard(borderColor: MicahColors.subtleBorder, radius: 14),
+                                child: Row(
+                                  children: [
+                                    const Icon(Icons.emoji_events_rounded, color: MicahColors.royalGold, size: 19),
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      S.t('ranking_short'),
+                                      style: const TextStyle(
+                                        color: MicahColors.iceWhite,
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 12,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            _iconBtn(Icons.help_outline_rounded, () => showLudoRulesDialog(context)),
+                            const SizedBox(width: 8),
+                            _iconBtn(
+                              GameStore.sfxEnabled ? Icons.volume_up_rounded : Icons.volume_off_rounded,
+                              () {
+                                setState(() {
+                                  GameStore.sfxEnabled = !GameStore.sfxEnabled;
+                                  GameStore.musicEnabled = GameStore.sfxEnabled;
+                                });
+                                SoundManager.instance.syncMusic();
+                              },
+                            ),
+                            const Spacer(),
+                            _iconBtn(Icons.refresh_rounded, () {
+                              _rewardHandled = false;
+                              engine.resetGame();
+                            }),
+                            const SizedBox(width: 8),
+                            _iconBtn(Icons.arrow_back_rounded, () {
+                              widget.onFinished?.call();
+                              Navigator.pop(context);
+                            }),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
+
+                  // 6. Winner Celebration Overlay (Confetti + Trophy)
+                  if (engine.winnerLabel != null)
+                    WinnerCelebrationOverlay(
+                      winnerText: engine.winnerLabel!,
+                      onPlayAgain: () {
+                        _rewardHandled = false;
+                        engine.resetGame();
+                      },
+                      onHome: () {
+                        widget.onFinished?.call();
+                        Navigator.pop(context);
+                      },
+                    ),
                 ],
               );
             },
@@ -337,7 +356,11 @@ class _GameScreenState extends State<GameScreen> {
     }
 
     final isTurn = engine.currentPlayer == color && engine.winnerLabel == null;
-    final canRoll = isTurn && !engine.hasRolled && !engine.isRolling && !engine.isMoving && !engine.isCurrentPlayerBot;
+    final canRoll = isTurn &&
+        !engine.hasRolled &&
+        !engine.isRolling &&
+        !engine.isMoving &&
+        !engine.isCurrentPlayerBot;
     final cVal = engine.colorValue(color);
     final team = engine.teamTag(color);
 
@@ -347,7 +370,10 @@ class _GameScreenState extends State<GameScreen> {
       decoration: BoxDecoration(
         color: cVal.withAlpha(48),
         borderRadius: BorderRadius.circular(13),
-        border: Border.all(color: isTurn ? MicahColors.neonLime : cVal.withAlpha(170), width: isTurn ? 1.8 : 1.2),
+        border: Border.all(
+          color: isTurn ? MicahColors.neonLime : cVal.withAlpha(170),
+          width: isTurn ? 1.8 : 1.2,
+        ),
       ),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
@@ -365,44 +391,15 @@ class _GameScreenState extends State<GameScreen> {
       ),
     );
 
-    final diceBox = GestureDetector(
-      onTap: canRoll
-          ? () {
-              if (GameStore.hapticsEnabled) HapticFeedback.mediumImpact();
-              engine.rollDice();
-            }
-          : null,
-      child: AnimatedScale(
-        scale: isTurn && engine.isRolling ? 1.12 : 1.0,
-        duration: const Duration(milliseconds: 110),
-        child: Container(
-          width: 52,
-          height: 52,
-          padding: const EdgeInsets.all(6),
-          decoration: BoxDecoration(
-            color: isTurn ? MicahColors.cardElevated : MicahColors.cardBg,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: canRoll ? MicahColors.neonLime : (isTurn ? MicahColors.electricCyan : MicahColors.subtleBorder),
-              width: canRoll ? 2.0 : 1.2,
-            ),
-            boxShadow: canRoll ? [BoxShadow(color: MicahColors.neonLime.withAlpha(80), blurRadius: 12)] : [],
-          ),
-          child: Container(
-            padding: const EdgeInsets.all(3),
-            decoration: BoxDecoration(
-              color: isTurn ? MicahColors.iceWhite : const Color(0xFF334155),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: CustomPaint(
-              painter: _CornerDicePainter(
-                value: isTurn ? engine.diceValue : 6,
-                dotColor: isTurn ? MicahColors.midnightNavy : MicahColors.deepNavy,
-              ),
-            ),
-          ),
-        ),
-      ),
+    final diceBox = AnimatedRollingDice(
+      value: engine.diceValue,
+      isTurn: isTurn,
+      isRolling: isTurn && engine.isRolling,
+      canRoll: canRoll,
+      onTap: () {
+        if (GameStore.hapticsEnabled) HapticFeedback.mediumImpact();
+        engine.rollDice();
+      },
     );
 
     final turnArrow = canRoll
@@ -420,39 +417,4 @@ class _GameScreenState extends State<GameScreen> {
           : [avatarBox, const SizedBox(width: 6), diceBox, const SizedBox(width: 4), turnArrow],
     );
   }
-}
-
-class _CornerDicePainter extends CustomPainter {
-  final int value;
-  final Color dotColor;
-  _CornerDicePainter({required this.value, required this.dotColor});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final p = Paint()..color = dotColor;
-    final r = size.width * 0.13;
-    final tl = Offset(size.width * 0.23, size.height * 0.23);
-    final tr = Offset(size.width * 0.77, size.height * 0.23);
-    final ml = Offset(size.width * 0.23, size.height * 0.50);
-    final mc = Offset(size.width * 0.50, size.height * 0.50);
-    final mr = Offset(size.width * 0.77, size.height * 0.50);
-    final bl = Offset(size.width * 0.23, size.height * 0.77);
-    final br = Offset(size.width * 0.77, size.height * 0.77);
-
-    final dots = switch (value) {
-      1 => [mc],
-      2 => [tl, br],
-      3 => [tl, mc, br],
-      4 => [tl, tr, bl, br],
-      5 => [tl, tr, mc, bl, br],
-      _ => [tl, tr, ml, mr, bl, br],
-    };
-    for (final d in dots) {
-      canvas.drawCircle(d, r, p);
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _CornerDicePainter old) =>
-      old.value != value || old.dotColor != dotColor;
 }
