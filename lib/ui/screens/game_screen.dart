@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../audio/sound_manager.dart';
 import '../../data/game_store.dart';
 import '../../engine/ludo_engine.dart';
 import '../../l10n/app_strings.dart';
+import '../../online/online_service.dart';
 import '../../theme/micah_theme.dart';
 import '../widgets/game_effects.dart';
 import '../widgets/ludo_board.dart';
@@ -19,6 +21,11 @@ class GameScreen extends StatefulWidget {
   final SavedMatchSnapshot? restoreFrom;
   final VoidCallback? onFinished;
 
+  // Phase 4 Online Parameters
+  final String? onlineRoomCode;
+  final PlayerColor? localOnlineColor;
+  final int initialStateVersion;
+
   const GameScreen({
     super.key,
     required this.mode,
@@ -29,6 +36,9 @@ class GameScreen extends StatefulWidget {
     required this.customNames,
     this.restoreFrom,
     this.onFinished,
+    this.onlineRoomCode,
+    this.localOnlineColor,
+    this.initialStateVersion = 0,
   });
 
   @override
@@ -38,10 +48,17 @@ class GameScreen extends StatefulWidget {
 class _GameScreenState extends State<GameScreen> {
   late final LudoEngine engine;
   bool _rewardHandled = false;
+  Timer? _onlineTimer;
+  int _syncedVersion = 0;
+  bool _pushing = false;
+
+  bool get _isOnline => widget.onlineRoomCode != null && widget.localOnlineColor != null;
 
   @override
   void initState() {
     super.initState();
+    _syncedVersion = widget.initialStateVersion;
+
     engine = LudoEngine(
       mode: widget.mode,
       variant: widget.variant,
@@ -50,15 +67,58 @@ class _GameScreenState extends State<GameScreen> {
       bots: widget.bots,
       customNames: widget.customNames,
       hapticsEnabled: GameStore.hapticsEnabled,
+      localOnlineColor: widget.localOnlineColor,
+      onOnlineSync: _isOnline ? _pushOnlineState : null,
       restoreFrom: widget.restoreFrom,
     );
     engine.addListener(_onUpdate);
+
+    if (_isOnline) {
+      _onlineTimer = Timer.periodic(const Duration(milliseconds: 700), (_) => _pollOnlineRoom());
+    }
+  }
+
+  Future<void> _pushOnlineState(Map<String, dynamic> state) async {
+    if (!_isOnline) return;
+    _pushing = true;
+    _syncedVersion += 1;
+    final targetVer = _syncedVersion;
+    try {
+      await OnlineService.pushGameState(
+        code: widget.onlineRoomCode!,
+        version: targetVer,
+        gameState: state,
+        finished: engine.winnerLabel != null,
+      );
+    } catch (_) {
+    } finally {
+      _pushing = false;
+    }
+  }
+
+  Future<void> _pollOnlineRoom() async {
+    if (!_isOnline || _pushing || !mounted) return;
+    try {
+      final room = await OnlineService.fetchRoom(widget.onlineRoomCode!);
+      if (!mounted || room == null || room.gameState == null) return;
+      if (room.stateVersion > _syncedVersion) {
+        _syncedVersion = room.stateVersion;
+        engine.applyRemoteState(room.gameState!);
+      }
+    } catch (_) {}
   }
 
   void _onUpdate() {
     if (engine.winnerLabel != null && !_rewardHandled) {
       _rewardHandled = true;
-      GameStore.recordWin(rewardCoins: 500);
+      final won = !_isOnline ||
+          engine.homeCount(widget.localOnlineColor!) >= engine.tokensNeededToWin;
+      if (won) {
+        GameStore.recordWin(rewardCoins: 500);
+      } else {
+        GameStore.coins += 100;
+        GameStore.notify();
+      }
       widget.onFinished?.call();
       if (GameStore.hapticsEnabled) HapticFeedback.heavyImpact();
     }
@@ -66,7 +126,8 @@ class _GameScreenState extends State<GameScreen> {
 
   @override
   void dispose() {
-    if (engine.winnerLabel == null) {
+    _onlineTimer?.cancel();
+    if (!_isOnline && engine.winnerLabel == null) {
       GameStore.savedMatch = engine.exportSnapshot();
     }
     engine.removeListener(_onUpdate);
@@ -154,7 +215,7 @@ class _GameScreenState extends State<GameScreen> {
                 children: [
                   Column(
                     children: [
-                      // 1. Top Status & AI Badge
+                      // 1. Top Status & AI/Online Badge
                       Padding(
                         padding: EdgeInsets.fromLTRB(12, compact ? 4 : 8, 12, 4),
                         child: Row(
@@ -190,7 +251,32 @@ class _GameScreenState extends State<GameScreen> {
                                 ),
                               ),
                             ),
-                            if (widget.bots.isNotEmpty) ...[
+                            if (_isOnline) ...[
+                              const SizedBox(width: 8),
+                              GestureDetector(
+                                onTap: () {
+                                  Clipboard.setData(ClipboardData(text: widget.onlineRoomCode!));
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(content: Text(S.t('code_copied'))),
+                                  );
+                                },
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                                  decoration: MicahColors.surfaceCard(
+                                    borderColor: MicahColors.neonLime.withAlpha(140),
+                                    radius: 14,
+                                  ),
+                                  child: Text(
+                                    'LIVE #${widget.onlineRoomCode}',
+                                    style: const TextStyle(
+                                      color: MicahColors.neonLime,
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 11,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ] else if (widget.bots.isNotEmpty) ...[
                               const SizedBox(width: 8),
                               Container(
                                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
@@ -258,7 +344,7 @@ class _GameScreenState extends State<GameScreen> {
 
                       const Spacer(),
 
-                      // 5. Bottom Control Bar (+ Quick Sound Toggle)
+                      // 5. Bottom Control Bar
                       Padding(
                         padding: EdgeInsets.fromLTRB(12, 4, 12, compact ? 8 : 12),
                         child: Row(
@@ -296,15 +382,18 @@ class _GameScreenState extends State<GameScreen> {
                                   GameStore.sfxEnabled = !GameStore.sfxEnabled;
                                   GameStore.musicEnabled = GameStore.sfxEnabled;
                                 });
+                                GameStore.save();
                                 SoundManager.instance.syncMusic();
                               },
                             ),
                             const Spacer(),
-                            _iconBtn(Icons.refresh_rounded, () {
-                              _rewardHandled = false;
-                              engine.resetGame();
-                            }),
-                            const SizedBox(width: 8),
+                            if (!_isOnline) ...[
+                              _iconBtn(Icons.refresh_rounded, () {
+                                _rewardHandled = false;
+                                engine.resetGame();
+                              }),
+                              const SizedBox(width: 8),
+                            ],
                             _iconBtn(Icons.arrow_back_rounded, () {
                               widget.onFinished?.call();
                               Navigator.pop(context);
@@ -315,7 +404,7 @@ class _GameScreenState extends State<GameScreen> {
                     ],
                   ),
 
-                  // 6. Winner Celebration Overlay (Confetti + Trophy)
+                  // 6. Winner Celebration Overlay
                   if (engine.winnerLabel != null)
                     WinnerCelebrationOverlay(
                       winnerText: engine.winnerLabel!,
@@ -357,6 +446,7 @@ class _GameScreenState extends State<GameScreen> {
 
     final isTurn = engine.currentPlayer == color && engine.winnerLabel == null;
     final canRoll = isTurn &&
+        engine.isLocalPlayersTurn &&
         !engine.hasRolled &&
         !engine.isRolling &&
         !engine.isMoving &&
