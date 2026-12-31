@@ -7,7 +7,6 @@ class S {
   }
 
   static const Map<String, String> _en = {
-    // Phase 1
     'app_name': 'MICAH LUDO',
     'level': 'LV',
     'wins': 'Wins',
@@ -28,6 +27,10 @@ class S {
     'language': 'Language',
     'vibration': 'Vibration (Haptics)',
     'vibration_sub': 'Tactile feedback on dice & moves',
+    'sound_effects': 'Sound Effects',
+    'sound_effects_sub': 'Dice, steps, capture & win sounds',
+    'bg_music': 'Background Music',
+    'bg_music_sub': 'Soft ambient gaming soundtrack',
     'edit_profile': 'Edit Profile',
     'player_name': 'Player Name',
     'save': 'Save',
@@ -42,8 +45,6 @@ class S {
     'code_copied': 'Room Code copied!',
     'pass_play': 'Pass & Play',
     'slogan': 'Play • Roll • Win',
-
-    // Phase 2 - Setup, AI & Game Screen
     'rules_title': 'Game Rules',
     'rule_1': 'Roll a 6 to move a token out of the yard.',
     'rule_2': 'Get a bonus roll when you roll 6, capture an opponent, or reach Home.',
@@ -85,11 +86,14 @@ class S {
     'won_suffix': 'Wins!',
     'current_ranking': 'Current Ranking',
     'ranking_short': 'RANKING',
-    'play_again_reward': '+500 Coins! Play Again',
+    'play_again': 'Play Again',
+    'back_home': 'Home',
+    'victory_title': 'VICTORY!',
+    'reward_earned': '+500 Coins  •  +10 Diamonds',
+    'bonus_six_badge': '6! BONUS ROLL',
   };
 
   static const Map<String, String> _am = {
-    // Phase 1
     'app_name': 'MICAH LUDO',
     'level': 'ደረጃ',
     'wins': 'ድሎች',
@@ -110,6 +114,10 @@ class S {
     'language': 'ቋንቋ',
     'vibration': 'ንዝረት (Vibration)',
     'vibration_sub': 'ዳይስ እና ጠጠር ሲንቀሳቀስ ንዝረት',
+    'sound_effects': 'የጨዋታ ድምጾች (SFX)',
+    'sound_effects_sub': 'የዳይስ፣ እርምጃ፣ መብላት እና ድል ድምጽ',
+    'bg_music': 'የዳራ ሙዚቃ (Music)',
+    'bg_music_sub': 'ለስላሳ የጨዋታ ዳራ ሙዚቃ',
     'edit_profile': 'ፕሮፋይል አስተካክል',
     'player_name': 'የተጫዋች ስም',
     'save': 'አስቀምጥ',
@@ -124,8 +132,6 @@ class S {
     'code_copied': 'Room Code ኮፒ ሆኗል!',
     'pass_play': 'አሁን ተጫወት',
     'slogan': 'Play • Roll • Win',
-
-    // Phase 2 - Setup, AI & Game Screen
     'rules_title': 'የጨዋታው ህግጋት',
     'rule_1': 'ጠጠር ከቤት (Yard) ለማውጣት 6 መውጣት አለበት።',
     'rule_2': '6 ሲወጣ፣ ጠጠር ስትበላ ወይም ቤት ስታስገባ ድጋሚ ተራ ታገኛለህ።',
@@ -167,6 +173,10 @@ class S {
     'won_suffix': 'አሸነፈ!',
     'current_ranking': 'የአሁን ደረጃ',
     'ranking_short': 'ደረጃ',
-    'play_again_reward': '+500 Coins! ድጋሚ ተጫወት',
+    'play_again': 'ድጋሚ ተጫወት',
+    'back_home': 'ዋና ገጽ',
+    'victory_title': 'ድል አገኘህ!',
+    'reward_earned': '+500 Coins  •  +10 Diamonds',
+    'bonus_six_badge': '6! ድጋሚ ተራ',
   };
 }
