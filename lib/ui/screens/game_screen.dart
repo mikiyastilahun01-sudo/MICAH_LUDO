@@ -21,7 +21,6 @@ class GameScreen extends StatefulWidget {
   final SavedMatchSnapshot? restoreFrom;
   final VoidCallback? onFinished;
 
-  // Phase 4 Online Parameters
   final String? onlineRoomCode;
   final PlayerColor? localOnlineColor;
   final int initialStateVersion;
@@ -215,59 +214,84 @@ class _GameScreenState extends State<GameScreen> {
                 children: [
                   Column(
                     children: [
-                      // 1. Top Status & AI/Online Badge
+                      // 1. Fixed-Height Top Status & Badge Bar (ቦርዱ እንዳይነቃነቅ)
                       Padding(
                         padding: EdgeInsets.fromLTRB(12, compact ? 4 : 8, 12, 4),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                                decoration: MicahColors.surfaceCard(
-                                  borderColor: turnColor.withAlpha(180),
-                                  radius: 14,
-                                ),
-                                child: Row(
-                                  children: [
-                                    Container(
-                                      width: 10,
-                                      height: 10,
-                                      decoration: BoxDecoration(color: turnColor, shape: BoxShape.circle),
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Expanded(
-                                      child: Text(
-                                        engine.statusMessage,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                          color: MicahColors.iceWhite,
-                                          fontWeight: FontWeight.w700,
-                                          fontSize: 12.5,
+                        child: SizedBox(
+                          height: 40,
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Container(
+                                  height: 40,
+                                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                                  decoration: MicahColors.surfaceCard(
+                                    borderColor: turnColor.withAlpha(180),
+                                    radius: 14,
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Container(
+                                        width: 10,
+                                        height: 10,
+                                        decoration: BoxDecoration(color: turnColor, shape: BoxShape.circle),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: Text(
+                                          engine.statusMessage,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            color: MicahColors.iceWhite,
+                                            fontWeight: FontWeight.w700,
+                                            fontSize: 12.5,
+                                          ),
                                         ),
                                       ),
-                                    ),
-                                  ],
+                                    ],
+                                  ),
                                 ),
                               ),
-                            ),
-                            if (_isOnline) ...[
-                              const SizedBox(width: 8),
-                              GestureDetector(
-                                onTap: () {
-                                  Clipboard.setData(ClipboardData(text: widget.onlineRoomCode!));
-                                  ScaffoldMessenger.of(context).showSnackBar(
-                                    SnackBar(content: Text(S.t('code_copied'))),
-                                  );
-                                },
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                              if (_isOnline) ...[
+                                const SizedBox(width: 8),
+                                GestureDetector(
+                                  onTap: () {
+                                    Clipboard.setData(ClipboardData(text: widget.onlineRoomCode!));
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(content: Text(S.t('code_copied'))),
+                                    );
+                                  },
+                                  child: Container(
+                                    height: 40,
+                                    alignment: Alignment.center,
+                                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                                    decoration: MicahColors.surfaceCard(
+                                      borderColor: MicahColors.neonLime.withAlpha(140),
+                                      radius: 14,
+                                    ),
+                                    child: Text(
+                                      'LIVE #${widget.onlineRoomCode}',
+                                      style: const TextStyle(
+                                        color: MicahColors.neonLime,
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 11,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ] else if (widget.bots.isNotEmpty) ...[
+                                const SizedBox(width: 8),
+                                Container(
+                                  height: 40,
+                                  alignment: Alignment.center,
+                                  padding: const EdgeInsets.symmetric(horizontal: 10),
                                   decoration: MicahColors.surfaceCard(
-                                    borderColor: MicahColors.neonLime.withAlpha(140),
+                                    borderColor: MicahColors.cyanHairline,
                                     radius: 14,
                                   ),
                                   child: Text(
-                                    'LIVE #${widget.onlineRoomCode}',
+                                    _aiBadgeText,
                                     style: const TextStyle(
                                       color: MicahColors.neonLime,
                                       fontWeight: FontWeight.w800,
@@ -275,44 +299,30 @@ class _GameScreenState extends State<GameScreen> {
                                     ),
                                   ),
                                 ),
-                              ),
-                            ] else if (widget.bots.isNotEmpty) ...[
-                              const SizedBox(width: 8),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                                decoration: MicahColors.surfaceCard(
-                                  borderColor: MicahColors.cyanHairline,
-                                  radius: 14,
-                                ),
-                                child: Text(
-                                  _aiBadgeText,
-                                  style: const TextStyle(
-                                    color: MicahColors.neonLime,
-                                    fontWeight: FontWeight.w800,
-                                    fontSize: 11,
-                                  ),
-                                ),
-                              ),
+                              ],
                             ],
-                          ],
+                          ),
                         ),
                       ),
 
                       const Spacer(),
 
-                      // 2. Top Corner Docks
+                      // 2. Fixed-Height Top Corner Docks
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            _cornerPlayerDock(PlayerColor.red, isRightSide: false),
-                            _cornerPlayerDock(PlayerColor.green, isRightSide: true),
-                          ],
+                        child: SizedBox(
+                          height: 58,
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              _cornerPlayerDock(PlayerColor.red, isRightSide: false),
+                              _cornerPlayerDock(PlayerColor.green, isRightSide: true),
+                            ],
+                          ),
                         ),
                       ),
 
-                      // 3. Responsive Board + 6 Bonus Pop-up
+                      // 3. Rock-Solid Responsive Board + 6 Bonus Overlay
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 10),
                         child: ConstrainedBox(
@@ -330,15 +340,18 @@ class _GameScreenState extends State<GameScreen> {
                         ),
                       ),
 
-                      // 4. Bottom Corner Docks
+                      // 4. Fixed-Height Bottom Corner Docks
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            _cornerPlayerDock(PlayerColor.blue, isRightSide: false),
-                            _cornerPlayerDock(PlayerColor.yellow, isRightSide: true),
-                          ],
+                        child: SizedBox(
+                          height: 58,
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              _cornerPlayerDock(PlayerColor.blue, isRightSide: false),
+                              _cornerPlayerDock(PlayerColor.yellow, isRightSide: true),
+                            ],
+                          ),
                         ),
                       ),
 
@@ -441,7 +454,7 @@ class _GameScreenState extends State<GameScreen> {
 
   Widget _cornerPlayerDock(PlayerColor color, {required bool isRightSide}) {
     if (!engine.activePlayers.contains(color)) {
-      return const SizedBox(width: 128, height: 58);
+      return const SizedBox(width: 130, height: 58);
     }
 
     final isTurn = engine.currentPlayer == color && engine.winnerLabel == null;
@@ -492,19 +505,26 @@ class _GameScreenState extends State<GameScreen> {
       },
     );
 
-    final turnArrow = canRoll
-        ? Icon(
-            isRightSide ? Icons.arrow_forward_rounded : Icons.arrow_back_rounded,
-            color: MicahColors.neonLime,
-            size: 22,
-          )
-        : const SizedBox(width: 22);
+    final turnArrow = SizedBox(
+      width: 22,
+      height: 22,
+      child: canRoll
+          ? Icon(
+              isRightSide ? Icons.arrow_forward_rounded : Icons.arrow_back_rounded,
+              color: MicahColors.neonLime,
+              size: 22,
+            )
+          : null,
+    );
 
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: isRightSide
-          ? [turnArrow, const SizedBox(width: 4), diceBox, const SizedBox(width: 6), avatarBox]
-          : [avatarBox, const SizedBox(width: 6), diceBox, const SizedBox(width: 4), turnArrow],
+    return SizedBox(
+      height: 58,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: isRightSide
+            ? [turnArrow, const SizedBox(width: 4), diceBox, const SizedBox(width: 6), avatarBox]
+            : [avatarBox, const SizedBox(width: 6), diceBox, const SizedBox(width: 4), turnArrow],
+      ),
     );
   }
 }
