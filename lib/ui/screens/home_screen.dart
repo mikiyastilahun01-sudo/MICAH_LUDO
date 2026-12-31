@@ -1,6 +1,7 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../../audio/sound_manager.dart';
 import '../../data/game_store.dart';
 import '../../engine/ludo_engine.dart';
 import '../../l10n/app_strings.dart';
@@ -15,6 +16,12 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  @override
+  void initState() {
+    super.initState();
+    SoundManager.instance.syncMusic();
+  }
+
   void _refresh() => GameStore.notify();
 
   void _openMode(GameMode mode) {
@@ -119,50 +126,98 @@ class _HomeScreenState extends State<HomeScreen> {
             S.t('settings'),
             style: const TextStyle(color: MicahColors.iceWhite, fontWeight: FontWeight.w800),
           ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                S.t('language'),
-                style: const TextStyle(color: MicahColors.steelGray, fontSize: 12, fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(
-                    child: _langChip('English', GameStore.lang == AppLang.en, () {
-                      GameStore.setLanguage(AppLang.en);
-                      setModal(() {});
-                    }),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  S.t('language'),
+                  style: const TextStyle(color: MicahColors.steelGray, fontSize: 12, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _langChip('English', GameStore.lang == AppLang.en, () {
+                        GameStore.setLanguage(AppLang.en);
+                        setModal(() {});
+                      }),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _langChip('አማርኛ', GameStore.lang == AppLang.am, () {
+                        GameStore.setLanguage(AppLang.am);
+                        setModal(() {});
+                      }),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(
+                    S.t('vibration'),
+                    style: const TextStyle(color: MicahColors.iceWhite, fontSize: 14, fontWeight: FontWeight.w600),
                   ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: _langChip('አማርኛ', GameStore.lang == AppLang.am, () {
-                      GameStore.setLanguage(AppLang.am);
-                      setModal(() {});
-                    }),
+                  subtitle: Text(
+                    S.t('vibration_sub'),
+                    style: const TextStyle(color: MicahColors.steelGray, fontSize: 11.5),
                   ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(S.t('vibration'), style: const TextStyle(color: MicahColors.iceWhite, fontSize: 14, fontWeight: FontWeight.w600)),
-                subtitle: Text(S.t('vibration_sub'), style: const TextStyle(color: MicahColors.steelGray, fontSize: 11.5)),
-                activeColor: MicahColors.neonLime,
-                value: GameStore.hapticsEnabled,
-                onChanged: (v) {
-                  GameStore.setHaptics(v);
-                  setModal(() {});
-                },
-              ),
-            ],
+                  activeColor: MicahColors.neonLime,
+                  value: GameStore.hapticsEnabled,
+                  onChanged: (v) {
+                    GameStore.setHaptics(v);
+                    setModal(() {});
+                  },
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(
+                    S.t('sound_effects'),
+                    style: const TextStyle(color: MicahColors.iceWhite, fontSize: 14, fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: Text(
+                    S.t('sound_effects_sub'),
+                    style: const TextStyle(color: MicahColors.steelGray, fontSize: 11.5),
+                  ),
+                  activeColor: MicahColors.neonLime,
+                  value: GameStore.sfxEnabled,
+                  onChanged: (v) {
+                    GameStore.sfxEnabled = v;
+                    GameStore.notify();
+                    setModal(() {});
+                  },
+                ),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(
+                    S.t('bg_music'),
+                    style: const TextStyle(color: MicahColors.iceWhite, fontSize: 14, fontWeight: FontWeight.w600),
+                  ),
+                  subtitle: Text(
+                    S.t('bg_music_sub'),
+                    style: const TextStyle(color: MicahColors.steelGray, fontSize: 11.5),
+                  ),
+                  activeColor: MicahColors.neonLime,
+                  value: GameStore.musicEnabled,
+                  onChanged: (v) {
+                    GameStore.musicEnabled = v;
+                    SoundManager.instance.syncMusic();
+                    GameStore.notify();
+                    setModal(() {});
+                  },
+                ),
+              ],
+            ),
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx),
-              child: Text(S.t('close'), style: const TextStyle(color: MicahColors.electricCyan, fontWeight: FontWeight.w700)),
+              child: Text(
+                S.t('close'),
+                style: const TextStyle(color: MicahColors.electricCyan, fontWeight: FontWeight.w700),
+              ),
             ),
           ],
         ),
@@ -208,7 +263,10 @@ class _HomeScreenState extends State<HomeScreen> {
           borderRadius: BorderRadius.circular(20),
           side: BorderSide(color: MicahColors.cyanHairline),
         ),
-        title: Text(S.t('room_title'), style: const TextStyle(color: MicahColors.iceWhite, fontWeight: FontWeight.w800)),
+        title: Text(
+          S.t('room_title'),
+          style: const TextStyle(color: MicahColors.iceWhite, fontWeight: FontWeight.w800),
+        ),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -317,7 +375,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
                           SizedBox(height: compact ? 14 : 20),
 
-                          // 3. Section Header
+                          // 3. Section Header + Language Switch
                           Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
@@ -356,7 +414,7 @@ class _HomeScreenState extends State<HomeScreen> {
                           ),
                           const SizedBox(height: 10),
 
-                          // 4. የተመጣጠኑ የጨዋታ ቁልፎች (Balanced Size & Spacing)
+                          // 4. የተመጣጠኑ የጨዋታ ቁልፎች
                           _modeButton(
                             icon: Icons.smart_toy_rounded,
                             title: S.t('vs_computer'),
@@ -566,7 +624,7 @@ class _HomeScreenState extends State<HomeScreen> {
         ],
       ),
     );
-  }
+      }
 
   Widget _statPill(IconData icon, String text, Color color) {
     return Container(
@@ -661,7 +719,8 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
   }
-Widget _utilityBtn({
+
+  Widget _utilityBtn({
     required IconData icon,
     required String label,
     required Color accent,
@@ -731,3 +790,4 @@ Widget _utilityBtn({
     return '$n';
   }
 }
+  
