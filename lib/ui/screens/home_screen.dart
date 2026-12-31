@@ -1,4 +1,3 @@
-import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../audio/sound_manager.dart';
@@ -6,6 +5,7 @@ import '../../data/game_store.dart';
 import '../../engine/ludo_engine.dart';
 import '../../l10n/app_strings.dart';
 import '../../theme/micah_theme.dart';
+import '../widgets/online_dialogs.dart';
 import '../widgets/setup_dialogs.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -27,6 +27,11 @@ class _HomeScreenState extends State<HomeScreen> {
   void _openMode(GameMode mode) {
     if (GameStore.hapticsEnabled) HapticFeedback.selectionClick();
     showChooseGameModeDialog(context, baseMode: mode, onStateChanged: _refresh);
+  }
+
+  void _showPlayWithFriendsDialog() {
+    if (GameStore.hapticsEnabled) HapticFeedback.selectionClick();
+    showOnlineMultiplayerDialog(context, onStateChanged: _refresh);
   }
 
   void _editProfileDialog() {
@@ -208,6 +213,14 @@ class _HomeScreenState extends State<HomeScreen> {
                     setModal(() {});
                   },
                 ),
+                const Divider(height: 20, color: Colors.white12),
+                Center(
+                  child: Text(
+                    'MICAH LUDO v1.0.0\n${S.t('dev_credit')}',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: MicahColors.steelGray, fontSize: 11, height: 1.4),
+                  ),
+                ),
               ],
             ),
           ),
@@ -253,75 +266,6 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  void _showPlayWithFriendsDialog() {
-    final roomCode = (100000 + Random().nextInt(900000)).toString();
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: MicahColors.cardBg,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-          side: BorderSide(color: MicahColors.cyanHairline),
-        ),
-        title: Text(
-          S.t('room_title'),
-          style: const TextStyle(color: MicahColors.iceWhite, fontWeight: FontWeight.w800),
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(S.t('room_code_label'), style: const TextStyle(color: MicahColors.steelGray, fontSize: 12.5)),
-            const SizedBox(height: 8),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-              decoration: BoxDecoration(
-                color: MicahColors.midnightNavy,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: MicahColors.cyanHairline),
-              ),
-              child: Text(
-                roomCode,
-                style: const TextStyle(
-                  color: MicahColors.neonLime,
-                  fontSize: 22,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: 4,
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              S.t('room_hint'),
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: MicahColors.steelGray, fontSize: 12, height: 1.35),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () {
-              Clipboard.setData(ClipboardData(text: roomCode));
-              Navigator.pop(ctx);
-              ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(S.t('code_copied'))));
-            },
-            child: Text(S.t('copy_code'), style: const TextStyle(color: MicahColors.electricCyan)),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: MicahColors.neonLime,
-              foregroundColor: MicahColors.midnightNavy,
-            ),
-            onPressed: () {
-              Navigator.pop(ctx);
-              _openMode(GameMode.classic);
-            },
-            child: Text(S.t('pass_play'), style: const TextStyle(fontWeight: FontWeight.w800)),
-          ),
-        ],
-      ),
-    );
-  }
-
   void _claimBonus(int amount, {bool daily = false}) {
     if (daily && GameStore.dailyClaimed) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(S.t('daily_done'))));
@@ -333,7 +277,6 @@ class _HomeScreenState extends State<HomeScreen> {
     if (GameStore.hapticsEnabled) HapticFeedback.mediumImpact();
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('+$amount ${S.t('coins_added')}')));
   }
-
   @override
   Widget build(BuildContext context) {
     final compact = MicahLayout.isCompact(context);
@@ -624,7 +567,7 @@ class _HomeScreenState extends State<HomeScreen> {
         ],
       ),
     );
-      }
+  }
 
   Widget _statPill(IconData icon, String text, Color color) {
     return Container(
@@ -790,4 +733,3 @@ class _HomeScreenState extends State<HomeScreen> {
     return '$n';
   }
 }
-  
