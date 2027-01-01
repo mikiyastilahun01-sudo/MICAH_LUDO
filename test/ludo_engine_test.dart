@@ -46,11 +46,10 @@ void main() {
     );
 
     final redToken = engine.tokens[PlayerColor.red]!.first..progress = 5;
-    // Yellow startOffset = 26 -> (26 + 36) % 52 = 10 (non-safe square)
     final yellowToken = engine.tokens[PlayerColor.yellow]!.first..progress = 36;
 
     engine.hasRolled = true;
-    engine.diceValue = 5; // Red moves 5 -> 10
+    engine.diceValue = 5;
     await engine.moveToken(redToken);
 
     expect(redToken.progress, 10);
@@ -60,7 +59,7 @@ void main() {
     engine.dispose();
   });
 
-  test('Safe zone prevents capture and passes turn', () async {
+  test('Safe zone prevents capture and allows opponent coexistence/passage', () async {
     final engine = LudoEngine(
       mode: GameMode.classic,
       variant: RuleVariant.classic,
@@ -71,21 +70,50 @@ void main() {
     );
 
     final redToken = engine.tokens[PlayerColor.red]!.first..progress = 5;
-    // Yellow (26 + 34) % 52 = 8 (safe square)
-    final yellowToken = engine.tokens[PlayerColor.yellow]!.first..progress = 34;
+    // Two Yellow tokens on safe square 8 -> (26 + 34) % 52 = 8
+    engine.tokens[PlayerColor.yellow]![0].progress = 34;
+    engine.tokens[PlayerColor.yellow]![1].progress = 34;
+
+    expect(engine.canMove(redToken, 3), isTrue); // Landing on safe square allowed
+    expect(engine.canMove(redToken, 5), isTrue); // Passing safe square allowed
 
     engine.hasRolled = true;
-    engine.diceValue = 3; // Red moves 5 -> 8
+    engine.diceValue = 3;
     await engine.moveToken(redToken);
 
     expect(redToken.progress, 8);
-    expect(yellowToken.progress, 34);
+    expect(engine.tokens[PlayerColor.yellow]![0].progress, 34);
     expect(engine.captures[PlayerColor.red], 0);
     expect(engine.currentPlayer, PlayerColor.yellow);
     engine.dispose();
   });
 
-  test('Team Mode prevents teammate capture and shares control after finishing', () async {
+  test('International Blockade prevents opponent from landing on or passing 2 friendly tokens', () {
+    final engine = LudoEngine(
+      mode: GameMode.classic,
+      variant: RuleVariant.classic,
+      activePlayers: [PlayerColor.red, PlayerColor.yellow],
+      bots: const {},
+      customNames: const {},
+      hapticsEnabled: false,
+    );
+
+    // 2 Yellow tokens on non-safe global square 10 -> (26 + 36) % 52 = 10
+    engine.tokens[PlayerColor.yellow]![0].progress = 36;
+    engine.tokens[PlayerColor.yellow]![1].progress = 36;
+    final yellowThird = engine.tokens[PlayerColor.yellow]![2]..progress = 34;
+
+    final redToken = engine.tokens[PlayerColor.red]!.first..progress = 7;
+
+    expect(engine.activeBlockades.length, 1);
+    expect(engine.canMove(redToken, 2), isTrue);  // Lands on 9 (before block)
+    expect(engine.canMove(redToken, 3), isFalse); // Blocked from landing on 10
+    expect(engine.canMove(redToken, 5), isFalse); // Blocked from passing 10 -> 12
+    expect(engine.canMove(yellowThird, 4), isTrue); // Own token passes own block
+    engine.dispose();
+  });
+
+  test('Team Mode forms shared blockade and activates teammate assist after finishing', () async {
     final engine = LudoEngine(
       mode: GameMode.team,
       variant: RuleVariant.classic,
@@ -98,19 +126,23 @@ void main() {
     expect(engine.isTeammate(PlayerColor.red, PlayerColor.yellow), isTrue);
     expect(engine.isTeammate(PlayerColor.red, PlayerColor.green), isFalse);
 
-    final redToken = engine.tokens[PlayerColor.red]!.first..progress = 5;
+    // Red + Yellow on global 10 form a shared Team A blockade
+    final redToken = engine.tokens[PlayerColor.red]!.first..progress = 10;
     final yellowToken = engine.tokens[PlayerColor.yellow]!.first..progress = 36;
+    // Green startOffset = 13 -> progress 47 is global 8
+    final greenToken = engine.tokens[PlayerColor.green]!.first..progress = 47;
 
-    engine.hasRolled = true;
-    engine.diceValue = 5;
-    await engine.moveToken(redToken);
+    expect(redToken.progress, 10);
+    expect(yellowToken.progress, 36);
+    expect(engine.canMove(greenToken, 2), isFalse); // Cannot land on Team A block
+    expect(engine.canMove(greenToken, 4), isFalse); // Cannot pass Team A block
 
-    expect(yellowToken.progress, 36); // ጓደኛ አይበላም
-
+    // Finish all Red tokens -> Red enters Assist mode for Yellow
     for (final t in engine.tokens[PlayerColor.red]!) {
       t.progress = 56;
     }
     engine.currentTurnIdx = 0;
+    expect(engine.isAssistingTeammate, isTrue);
     expect(engine.controllableColor, PlayerColor.yellow);
     engine.dispose();
   });
