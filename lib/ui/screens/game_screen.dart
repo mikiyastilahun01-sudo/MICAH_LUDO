@@ -5,6 +5,7 @@ import '../../audio/sound_manager.dart';
 import '../../data/game_store.dart';
 import '../../engine/ludo_engine.dart';
 import '../../l10n/app_strings.dart';
+import '../../online/auth_service.dart';
 import '../../online/online_service.dart';
 import '../../theme/micah_theme.dart';
 import '../widgets/game_effects.dart';
@@ -23,6 +24,7 @@ class GameScreen extends StatefulWidget {
 
   final String? onlineRoomCode;
   final PlayerColor? localOnlineColor;
+  final Map<PlayerColor, String>? onlinePlayerUids;
   final int initialStateVersion;
 
   const GameScreen({
@@ -37,6 +39,7 @@ class GameScreen extends StatefulWidget {
     this.onFinished,
     this.onlineRoomCode,
     this.localOnlineColor,
+    this.onlinePlayerUids,
     this.initialStateVersion = 0,
   });
 
@@ -50,6 +53,8 @@ class _GameScreenState extends State<GameScreen> {
   Timer? _onlineTimer;
   int _syncedVersion = 0;
   bool _pushing = false;
+  bool _syncError = false;
+  Map<String, dynamic>? _queuedState;
 
   bool get _isOnline => widget.onlineRoomCode != null && widget.localOnlineColor != null;
 
@@ -67,7 +72,7 @@ class _GameScreenState extends State<GameScreen> {
       customNames: widget.customNames,
       hapticsEnabled: GameStore.hapticsEnabled,
       localOnlineColor: widget.localOnlineColor,
-      onOnlineSync: _isOnline ? _pushOnlineState : null,
+      onOnlineSync: _isOnline ? _enqueueOnlinePush : null,
       restoreFrom: widget.restoreFrom,
     );
     engine.addListener(_onUpdate);
@@ -77,32 +82,88 @@ class _GameScreenState extends State<GameScreen> {
     }
   }
 
-  Future<void> _pushOnlineState(Map<String, dynamic> state) async {
+  void _enqueueOnlinePush(Map<String, dynamic> state) {
     if (!_isOnline) return;
+    _queuedState = state;
+    if (!_pushing) {
+      _drainPushQueue();
+    }
+  }
+
+  Future<void> _drainPushQueue() async {
+    if (!_isOnline || _pushing) return;
     _pushing = true;
-    _syncedVersion += 1;
-    final targetVer = _syncedVersion;
+
     try {
-      await OnlineService.pushGameState(
-        code: widget.onlineRoomCode!,
-        version: targetVer,
-        gameState: state,
-        finished: engine.winnerLabel != null,
-      );
-    } catch (_) {
+      while (_queuedState != null && mounted) {
+        final payload = _queuedState!;
+        _queuedState = null;
+
+        // Version ገና አይጨምርም — ከServer 200 OK ከተመለሰ በኋላ ብቻ ነው የሚጸድቀው
+        final expectedVer = _syncedVersion;
+        final nextVer = expectedVer + 1;
+        final nextTurnUid = widget.onlinePlayerUids?[engine.currentPlayer];
+
+        bool committed = false;
+        for (int attempt = 0; attempt < 2 && !committed; attempt++) {
+          try {
+            final confirmedVer = await OnlineService.pushGameState(
+              code: widget.onlineRoomCode!,
+              version: nextVer,
+              expectedVersion: expectedVer,
+              activeTurnUid: nextTurnUid,
+              gameState: payload,
+              finished: engine.winnerLabel != null,
+            );
+            _syncedVersion = confirmedVer;
+            committed = true;
+            if (_syncError && mounted) {
+              setState(() => _syncError = false);
+            }
+          } on OnlineSyncException catch (e) {
+            if (e.statusCode == 401 && attempt == 0 && GameStore.hasFirebaseAuthConfig) {
+              try {
+                await AuthService.refreshIdToken();
+                continue;
+              } catch (_) {}
+            }
+            if (e.isAuthOrRuleRejection) break;
+            if (attempt == 0) {
+              await Future.delayed(const Duration(milliseconds: 400));
+            }
+          } catch (_) {
+            if (attempt == 0) {
+              await Future.delayed(const Duration(milliseconds: 400));
+            }
+          }
+        }
+
+        if (!committed && mounted) {
+          setState(() => _syncError = true);
+          _queuedState = null;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(S.t('network_error'))),
+          );
+          await _pollOnlineRoom(forceResync: true);
+          break;
+        }
+      }
     } finally {
       _pushing = false;
     }
   }
 
-  Future<void> _pollOnlineRoom() async {
-    if (!_isOnline || _pushing || !mounted) return;
+  Future<void> _pollOnlineRoom({bool forceResync = false}) async {
+    if (!_isOnline || (!forceResync && _pushing) || !mounted) return;
     try {
       final room = await OnlineService.fetchRoom(widget.onlineRoomCode!);
       if (!mounted || room == null || room.gameState == null) return;
-      if (room.stateVersion > _syncedVersion) {
+      if (forceResync || room.stateVersion > _syncedVersion) {
         _syncedVersion = room.stateVersion;
         engine.applyRemoteState(room.gameState!);
+      }
+      if (_syncError && mounted) {
+        setState(() => _syncError = false);
       }
     } catch (_) {}
   }
@@ -214,7 +275,7 @@ class _GameScreenState extends State<GameScreen> {
                 children: [
                   Column(
                     children: [
-                      // 1. Fixed-Height Top Status & Badge Bar (ቦርዱ እንዳይነቃነቅ)
+                      // 1. Fixed-Height Top Status & Badge Bar
                       Padding(
                         padding: EdgeInsets.fromLTRB(12, compact ? 4 : 8, 12, 4),
                         child: SizedBox(
@@ -226,7 +287,7 @@ class _GameScreenState extends State<GameScreen> {
                                   height: 40,
                                   padding: const EdgeInsets.symmetric(horizontal: 12),
                                   decoration: MicahColors.surfaceCard(
-                                    borderColor: turnColor.withAlpha(180),
+                                    borderColor: _syncError ? MicahColors.ludoRed : turnColor.withAlpha(180),
                                     radius: 14,
                                   ),
                                   child: Row(
@@ -234,7 +295,10 @@ class _GameScreenState extends State<GameScreen> {
                                       Container(
                                         width: 10,
                                         height: 10,
-                                        decoration: BoxDecoration(color: turnColor, shape: BoxShape.circle),
+                                        decoration: BoxDecoration(
+                                          color: _syncError ? MicahColors.ludoRed : turnColor,
+                                          shape: BoxShape.circle,
+                                        ),
                                       ),
                                       const SizedBox(width: 8),
                                       Expanded(
@@ -267,13 +331,14 @@ class _GameScreenState extends State<GameScreen> {
                                     alignment: Alignment.center,
                                     padding: const EdgeInsets.symmetric(horizontal: 10),
                                     decoration: MicahColors.surfaceCard(
-                                      borderColor: MicahColors.neonLime.withAlpha(140),
+                                      borderColor: (_syncError ? MicahColors.ludoRed : MicahColors.neonLime)
+                                          .withAlpha(150),
                                       radius: 14,
                                     ),
                                     child: Text(
                                       'LIVE #${widget.onlineRoomCode}',
-                                      style: const TextStyle(
-                                        color: MicahColors.neonLime,
+                                      style: TextStyle(
+                                        color: _syncError ? MicahColors.ludoRed : MicahColors.neonLime,
                                         fontWeight: FontWeight.w800,
                                         fontSize: 11,
                                       ),
