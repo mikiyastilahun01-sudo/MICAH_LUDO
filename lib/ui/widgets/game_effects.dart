@@ -3,7 +3,22 @@ import 'package:flutter/material.dart';
 import '../../l10n/app_strings.dart';
 import '../../theme/micah_theme.dart';
 
-/// 1. ረጋ ያለና ተፈጥሯዊ 3D Dice Widget (ያለ መንቀጥቀጥ)
+class _Vec3 {
+  final double x;
+  final double y;
+  final double z;
+  const _Vec3(this.x, this.y, this.z);
+}
+
+class _CubeFace {
+  final int number;
+  final _Vec3 normal;
+  final _Vec3 u;
+  final _Vec3 v;
+  const _CubeFace(this.number, this.normal, this.u, this.v);
+}
+
+/// 1. እውነተኛ ባለ 6-ገጽ 3D Cube ዳይስ (60 FPS Custom 3D Projection)
 class AnimatedRollingDice extends StatefulWidget {
   final int value;
   final bool isTurn;
@@ -25,35 +40,103 @@ class AnimatedRollingDice extends StatefulWidget {
 }
 
 class _AnimatedRollingDiceState extends State<AnimatedRollingDice>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _ctrl;
+    with TickerProviderStateMixin {
+  late final AnimationController _rollCtrl;
+  late final AnimationController _settleCtrl;
+
+  double _fromRx = 0;
+  double _fromRy = 0;
+  double _fromRz = 0;
+  double _fromLift = 0;
+
+  double _toRx = 0;
+  double _toRy = 0;
+
+  double _rollBaseRx = 0;
+  double _rollBaseRy = 0;
+
+  double _lastRx = 0;
+  double _lastRy = 0;
+  double _lastRz = 0;
+  double _lastLift = 0;
+
+  (double, double) _targetAnglesFor(int face) => switch (face) {
+        1 => (0.0, 0.0),
+        2 => (0.0, -pi / 2),
+        3 => (-pi / 2, 0.0),
+        4 => (pi / 2, 0.0),
+        5 => (0.0, pi / 2),
+        _ => (0.0, pi),
+      };
+
+  double _nearestAngle(double from, double target) {
+    final diff = (target - from) % (2 * pi);
+    final wrapped = diff > pi ? diff - 2 * pi : diff;
+    return from + wrapped;
+  }
+
+  int get _displayFace => widget.isTurn ? widget.value : 6;
 
   @override
   void initState() {
     super.initState();
-    _ctrl = AnimationController(
+    _rollCtrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 380),
+      duration: const Duration(milliseconds: 520),
     );
+    _settleCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 240),
+    );
+
+    final (tx, ty) = _targetAnglesFor(_displayFace);
+    _fromRx = _toRx = _lastRx = tx;
+    _fromRy = _toRy = _lastRy = ty;
+    _settleCtrl.value = 1.0;
+
+    if (widget.isRolling) {
+      _rollBaseRx = tx;
+      _rollBaseRy = ty;
+      _rollCtrl.repeat();
+    }
   }
 
   @override
   void didUpdateWidget(covariant AnimatedRollingDice oldWidget) {
     super.didUpdateWidget(oldWidget);
+
     if (widget.isRolling && !oldWidget.isRolling) {
-      _ctrl.repeat();
+      _settleCtrl.stop();
+      _rollBaseRx = _lastRx;
+      _rollBaseRy = _lastRy;
+      _rollCtrl.repeat();
     } else if (!widget.isRolling && oldWidget.isRolling) {
-      _ctrl.animateTo(
-        1.0,
-        duration: const Duration(milliseconds: 160),
-        curve: Curves.easeOut,
-      );
+      _rollCtrl.stop();
+      final (tx, ty) = _targetAnglesFor(_displayFace);
+      _fromRx = _lastRx;
+      _fromRy = _lastRy;
+      _fromRz = _lastRz;
+      _fromLift = _lastLift;
+      _toRx = _nearestAngle(_fromRx, tx);
+      _toRy = _nearestAngle(_fromRy, ty);
+      _settleCtrl.forward(from: 0.0);
+    } else if (!widget.isRolling &&
+        (_displayFace != (oldWidget.isTurn ? oldWidget.value : 6))) {
+      final (tx, ty) = _targetAnglesFor(_displayFace);
+      _fromRx = _lastRx;
+      _fromRy = _lastRy;
+      _fromRz = _lastRz;
+      _fromLift = 0;
+      _toRx = _nearestAngle(_fromRx, tx);
+      _toRy = _nearestAngle(_fromRy, ty);
+      _settleCtrl.forward(from: 0.0);
     }
   }
 
   @override
   void dispose() {
-    _ctrl.dispose();
+    _rollCtrl.dispose();
+    _settleCtrl.dispose();
     super.dispose();
   }
 
@@ -62,62 +145,55 @@ class _AnimatedRollingDiceState extends State<AnimatedRollingDice>
     return RepaintBoundary(
       child: GestureDetector(
         onTap: widget.canRoll ? widget.onTap : null,
-        child: AnimatedBuilder(
-          animation: _ctrl,
-          builder: (_, child) {
-            final t = _ctrl.value;
-            final angleZ = sin(t * 2 * pi) * 0.24;
-            final tiltX = sin(t * 2 * pi) * 0.20;
-            final bounceY = -sin(t * pi).abs() * 3.5;
-            final scale = 1.0 + sin(t * pi).abs() * 0.08;
-
-            final m = Matrix4.identity()
-              ..setEntry(3, 2, 0.0018)
-              ..rotateX(tiltX)
-              ..rotateZ(angleZ);
-
-            return Transform.translate(
-              offset: Offset(0, bounceY),
-              child: Transform.scale(
-                scale: scale,
-                child: Transform(
-                  alignment: Alignment.center,
-                  transform: m,
-                  child: child,
-                ),
-              ),
-            );
-          },
-          child: Container(
-            width: 52,
-            height: 52,
-            padding: const EdgeInsets.all(6),
-            decoration: BoxDecoration(
-              color: widget.isTurn ? MicahColors.cardElevated : MicahColors.cardBg,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(
-                color: widget.canRoll
-                    ? MicahColors.neonLime
-                    : (widget.isTurn ? MicahColors.electricCyan : MicahColors.subtleBorder),
-                width: widget.canRoll ? 2.0 : 1.2,
-              ),
-              boxShadow: widget.canRoll
-                  ? [BoxShadow(color: MicahColors.neonLime.withAlpha(80), blurRadius: 12)]
-                  : [],
+        child: Container(
+          width: 54,
+          height: 54,
+          decoration: BoxDecoration(
+            color: widget.isTurn ? MicahColors.cardElevated : MicahColors.cardBg,
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: widget.canRoll
+                  ? MicahColors.neonLime
+                  : (widget.isTurn ? MicahColors.electricCyan : MicahColors.subtleBorder),
+              width: widget.canRoll ? 2.0 : 1.2,
             ),
-            child: Container(
-              padding: const EdgeInsets.all(3),
-              decoration: BoxDecoration(
-                color: widget.isTurn ? MicahColors.iceWhite : const Color(0xFF334155),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: CustomPaint(
-                painter: _DicePipsPainter(
-                  value: widget.isTurn ? widget.value : 6,
-                  dotColor: widget.isTurn ? MicahColors.midnightNavy : MicahColors.deepNavy,
+            boxShadow: widget.canRoll
+                ? [BoxShadow(color: MicahColors.neonLime.withAlpha(80), blurRadius: 12)]
+                : [],
+          ),
+          child: AnimatedBuilder(
+            animation: Listenable.merge([_rollCtrl, _settleCtrl]),
+            builder: (_, __) {
+              double rx, ry, rz, lift;
+              if (widget.isRolling) {
+                final t = _rollCtrl.value;
+                rx = _rollBaseRx + t * 2 * pi;
+                ry = _rollBaseRy + t * 4 * pi;
+                rz = sin(t * 2 * pi) * 0.30;
+                lift = sin(t * pi).abs();
+              } else {
+                final k = Curves.easeOutCubic.transform(_settleCtrl.value);
+                rx = _fromRx + (_toRx - _fromRx) * k;
+                ry = _fromRy + (_toRy - _fromRy) * k;
+                rz = _fromRz * (1.0 - k);
+                lift = _fromLift * (1.0 - k);
+              }
+
+              _lastRx = rx;
+              _lastRy = ry;
+              _lastRz = rz;
+              _lastLift = lift;
+
+              return CustomPaint(
+                painter: _Cube3DDicePainter(
+                  rx: rx,
+                  ry: ry,
+                  rz: rz,
+                  lift: lift,
+                  isTurn: widget.isTurn,
                 ),
-              ),
-            ),
+              );
+            },
           ),
         ),
       ),
@@ -125,39 +201,212 @@ class _AnimatedRollingDiceState extends State<AnimatedRollingDice>
   }
 }
 
-class _DicePipsPainter extends CustomPainter {
-  final int value;
-  final Color dotColor;
-  _DicePipsPainter({required this.value, required this.dotColor});
+class _Cube3DDicePainter extends CustomPainter {
+  final double rx;
+  final double ry;
+  final double rz;
+  final double lift;
+  final bool isTurn;
+
+  _Cube3DDicePainter({
+    required this.rx,
+    required this.ry,
+    required this.rz,
+    required this.lift,
+    required this.isTurn,
+  });
+
+  static const List<_CubeFace> _faces = [
+    _CubeFace(1, _Vec3(0, 0, 1), _Vec3(1, 0, 0), _Vec3(0, 1, 0)),
+    _CubeFace(6, _Vec3(0, 0, -1), _Vec3(-1, 0, 0), _Vec3(0, 1, 0)),
+    _CubeFace(2, _Vec3(1, 0, 0), _Vec3(0, 0, -1), _Vec3(0, 1, 0)),
+    _CubeFace(5, _Vec3(-1, 0, 0), _Vec3(0, 0, 1), _Vec3(0, 1, 0)),
+    _CubeFace(3, _Vec3(0, -1, 0), _Vec3(1, 0, 0), _Vec3(0, 0, 1)),
+    _CubeFace(4, _Vec3(0, 1, 0), _Vec3(1, 0, 0), _Vec3(0, 0, -1)),
+  ];
+
+  static const double _camDist = 5.2;
+  static const double _camTiltX = 0.23;
+  static const double _camTiltY = -0.25;
+
+  _Vec3 _rotate(_Vec3 v, double ax, double ay, double az) {
+    final cy = cos(ay), sy = sin(ay);
+    final x1 = v.x * cy + v.z * sy;
+    final y1 = v.y;
+    final z1 = -v.x * sy + v.z * cy;
+
+    final cx = cos(ax), sx = sin(ax);
+    final x2 = x1;
+    final y2 = y1 * cx - z1 * sx;
+    final z2 = y1 * sx + z1 * cx;
+
+    final cz = cos(az), sz = sin(az);
+    return _Vec3(x2 * cz - y2 * sz, x2 * sz + y2 * cz, z2);
+  }
+
+  _Vec3 _toView(_Vec3 local) {
+    final world = _rotate(local, rx, ry, rz);
+    return _rotate(world, _camTiltX, _camTiltY, 0.0);
+  }
+
+  Offset _project(_Vec3 v, Offset center, double unit) {
+    final factor = _camDist / (_camDist - v.z);
+    return Offset(
+      center.dx + v.x * unit * factor,
+      center.dy + v.y * unit * factor,
+    );
+  }
+
+  List<Offset> _pipLayout(int number) => switch (number) {
+        1 => const [Offset(0, 0)],
+        2 => const [Offset(-0.48, -0.48), Offset(0.48, 0.48)],
+        3 => const [Offset(-0.48, -0.48), Offset(0, 0), Offset(0.48, 0.48)],
+        4 => const [
+            Offset(-0.48, -0.48),
+            Offset(0.48, -0.48),
+            Offset(-0.48, 0.48),
+            Offset(0.48, 0.48),
+          ],
+        5 => const [
+            Offset(-0.48, -0.48),
+            Offset(0.48, -0.48),
+            Offset(0, 0),
+            Offset(-0.48, 0.48),
+            Offset(0.48, 0.48),
+          ],
+        _ => const [
+            Offset(-0.48, -0.52),
+            Offset(0.48, -0.52),
+            Offset(-0.48, 0),
+            Offset(0.48, 0),
+            Offset(-0.48, 0.52),
+            Offset(0.48, 0.52),
+          ],
+      };
 
   @override
   void paint(Canvas canvas, Size size) {
-    final p = Paint()..color = dotColor;
-    final r = size.width * 0.13;
-    final tl = Offset(size.width * 0.23, size.height * 0.23);
-    final tr = Offset(size.width * 0.77, size.height * 0.23);
-    final ml = Offset(size.width * 0.23, size.height * 0.50);
-    final mc = Offset(size.width * 0.50, size.height * 0.50);
-    final mr = Offset(size.width * 0.77, size.height * 0.50);
-    final bl = Offset(size.width * 0.23, size.height * 0.77);
-    final br = Offset(size.width * 0.77, size.height * 0.77);
+    final w = size.width;
+    final h = size.height;
 
-    final dots = switch (value) {
-      1 => [mc],
-      2 => [tl, br],
-      3 => [tl, mc, br],
-      4 => [tl, tr, bl, br],
-      5 => [tl, tr, mc, bl, br],
-      _ => [tl, tr, ml, mr, bl, br],
-    };
-    for (final d in dots) {
-      canvas.drawCircle(d, r, p);
+    // 1. Dynamic Ground Shadow (ዳይሱ ሲዘል ጥላው መሬት ላይ ይቀራል)
+    final shadowW = w * (0.62 - lift * 0.14);
+    final shadowH = h * (0.20 - lift * 0.05);
+    final shadowAlpha = (120 - lift * 45).toInt().clamp(35, 130);
+    canvas.drawOval(
+      Rect.fromCenter(
+        center: Offset(w * 0.52, h * 0.85),
+        width: shadowW,
+        height: shadowH,
+      ),
+      Paint()..color = Colors.black.withAlpha(shadowAlpha),
+    );
+
+    final center = Offset(w * 0.50, h * 0.48 - lift * 4.5);
+    final unit = w * (0.265 + lift * 0.02);
+
+    // 2. Visible Faces Sorting (Painter's Algorithm)
+    final visible = <({_CubeFace face, _Vec3 n, _Vec3 u, _Vec3 v})>[];
+    for (final f in _faces) {
+      final n = _toView(f.normal);
+      if (n.z > (1.0 / _camDist)) {
+        visible.add((
+          face: f,
+          n: n,
+          u: _toView(f.u),
+          v: _toView(f.v),
+        ));
+      }
+    }
+    visible.sort((a, b) => a.n.z.compareTo(b.n.z));
+
+    final baseLight = isTurn ? const Color(0xFFFFFFFF) : const Color(0xFF4B5E78);
+    final baseShadow = isTurn ? const Color(0xFFB5C7DF) : const Color(0xFF1F2D44);
+    final borderCol = isTurn ? const Color(0xFF7B93B2) : const Color(0xFF0F172A);
+
+    for (final item in visible) {
+      final n = item.n;
+      final u = item.u;
+      final v = item.v;
+
+      // 4 Corners of the 3D Face
+      Offset corner(double su, double sv) => _project(
+            _Vec3(
+              n.x + u.x * su + v.x * sv,
+              n.y + u.y * su + v.y * sv,
+              n.z + u.z * su + v.z * sv,
+            ),
+            center,
+            unit,
+          );
+
+      final p0 = corner(-1, -1);
+      final p1 = corner(1, -1);
+      final p2 = corner(1, 1);
+      final p3 = corner(-1, 1);
+
+      final path = Path()
+        ..moveTo(p0.dx, p0.dy)
+        ..lineTo(p1.dx, p1.dy)
+        ..lineTo(p2.dx, p2.dy)
+        ..lineTo(p3.dx, p3.dy)
+        ..close();
+
+      // Directional 3D Lighting
+      final lightDot = (n.x * -0.35 + n.y * -0.52 + n.z * 0.78).clamp(0.0, 1.0);
+      final faceColor = Color.lerp(baseShadow, baseLight, 0.25 + 0.75 * lightDot)!;
+
+      canvas.drawPath(path, Paint()..color = faceColor);
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = borderCol
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.0
+          ..strokeJoin = StrokeJoin.round,
+      );
+
+      // 3D Foreshortened Pips (Dots)
+      final pipColor = isTurn
+          ? (item.face.number == 6 ? MicahColors.ludoRed : MicahColors.midnightNavy)
+          : MicahColors.deepNavy;
+      final pipPaint = Paint()..color = pipColor;
+
+      const pipR = 0.165;
+      for (final off in _pipLayout(item.face.number)) {
+        final pipPath = Path();
+        for (int i = 0; i < 8; i++) {
+          final a = (2 * pi * i) / 8;
+          final su = off.dx + cos(a) * pipR;
+          final sv = off.dy + sin(a) * pipR;
+          final pt = _project(
+            _Vec3(
+              n.x * 1.005 + u.x * su + v.x * sv,
+              n.y * 1.005 + u.y * su + v.y * sv,
+              n.z * 1.005 + u.z * su + v.z * sv,
+            ),
+            center,
+            unit,
+          );
+          if (i == 0) {
+            pipPath.moveTo(pt.dx, pt.dy);
+          } else {
+            pipPath.lineTo(pt.dx, pt.dy);
+          }
+        }
+        pipPath.close();
+        canvas.drawPath(pipPath, pipPaint);
+      }
     }
   }
 
   @override
-  bool shouldRepaint(covariant _DicePipsPainter old) =>
-      old.value != value || old.dotColor != dotColor;
+  bool shouldRepaint(covariant _Cube3DDicePainter old) =>
+      old.rx != rx ||
+      old.ry != ry ||
+      old.rz != rz ||
+      old.lift != lift ||
+      old.isTurn != isTurn;
 }
 
 /// 2. 6 ሲወጣ የሚታይ Bonus Animation Badge (Positioned.fill — ቦርዱን አያነቃንቅም)
