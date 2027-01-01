@@ -7,6 +7,7 @@ import '../../theme/micah_theme.dart';
 import '../widgets/online_dialogs.dart';
 import '../widgets/pro_dialogs.dart';
 import '../widgets/setup_dialogs.dart';
+import '../widgets/shop_dialog.dart';
 import 'onboarding_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -56,7 +57,6 @@ class _HomeScreenState extends State<HomeScreen> {
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              // Language Selector
               Container(
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
@@ -193,7 +193,7 @@ class _HomeScreenState extends State<HomeScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // 1. Pro Profile Header + Economy Bar
+                // 1. Pro Profile Header + Settings
                 Row(
                   children: [
                     Expanded(
@@ -467,11 +467,10 @@ class _HomeScreenState extends State<HomeScreen> {
                         icon: Icons.palette_rounded,
                         label: S.t('shop_btn'),
                         color: MicahColors.neonLime,
-                        onTap: () {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text(S.t('shop_coming_soon'))),
-                          );
-                        },
+                        onTap: () => showThemeShopDialog(
+                          context,
+                          onUpdated: () => setState(() {}),
+                        ),
                       ),
                     ),
                     const SizedBox(width: 8),
