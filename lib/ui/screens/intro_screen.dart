@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../../data/game_store.dart';
 import '../../l10n/app_strings.dart';
 import '../../theme/micah_theme.dart';
 import 'home_screen.dart';
+import 'onboarding_screen.dart';
 
 class IntroScreen extends StatefulWidget {
   const IntroScreen({super.key});
@@ -42,17 +44,20 @@ class _IntroScreenState extends State<IntroScreen>
     );
 
     _ctrl.forward();
-    _navTimer = Timer(const Duration(milliseconds: 2150), _goHome);
+    _navTimer = Timer(const Duration(milliseconds: 2150), _goNext);
   }
 
-  void _goHome() {
+  void _goNext() {
     if (_navigated || !mounted) return;
     _navigated = true;
     _navTimer?.cancel();
+    final target = GameStore.isProfileSetupDone
+        ? const HomeScreen()
+        : const OnboardingScreen();
     Navigator.of(context).pushReplacement(
       PageRouteBuilder(
         transitionDuration: const Duration(milliseconds: 420),
-        pageBuilder: (_, __, ___) => const HomeScreen(),
+        pageBuilder: (_, __, ___) => target,
         transitionsBuilder: (_, anim, __, child) =>
             FadeTransition(opacity: anim, child: child),
       ),
@@ -71,13 +76,12 @@ class _IntroScreenState extends State<IntroScreen>
     return Scaffold(
       body: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: _goHome,
+        onTap: _goNext,
         child: Container(
           decoration: const BoxDecoration(gradient: MicahColors.bgGradient),
           child: SafeArea(
             child: Stack(
               children: [
-                // Subtle Ambient Center Glow
                 Center(
                   child: AnimatedBuilder(
                     animation: _fadeIn,
@@ -97,8 +101,6 @@ class _IntroScreenState extends State<IntroScreen>
                     ),
                   ),
                 ),
-
-                // Center Hero Logo & Branding
                 Center(
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 28),
@@ -195,8 +197,6 @@ class _IntroScreenState extends State<IntroScreen>
                     ),
                   ),
                 ),
-
-                // Footer
                 Positioned(
                   left: 16,
                   right: 16,
