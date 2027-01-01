@@ -48,12 +48,20 @@ class GameScreen extends StatefulWidget {
 }
 
 class _GameScreenState extends State<GameScreen> {
+  static const int _onlineTurnSeconds = 15;
+
   late final LudoEngine engine;
   bool _rewardHandled = false;
   int _lastTrackedSixId = 0;
   int _lastTrackedCaptureId = 0;
 
   Timer? _onlineTimer;
+  Timer? _turnTimer;
+  int _turnRemainingSec = _onlineTurnSeconds;
+  int _consecutiveTimeouts = 0;
+  String _lastTurnSig = '';
+  bool _autoPlayingTimeout = false;
+
   int _syncedVersion = 0;
   bool _pushing = false;
   bool _syncError = false;
@@ -81,7 +89,58 @@ class _GameScreenState extends State<GameScreen> {
     engine.addListener(_onUpdate);
 
     if (_isOnline) {
+      _lastTurnSig = _computeTurnSignature();
       _onlineTimer = Timer.periodic(const Duration(milliseconds: 700), (_) => _pollOnlineRoom());
+      _turnTimer = Timer.periodic(const Duration(seconds: 1), (_) => _tickOnlineTurnTimer());
+    }
+  }
+
+  String _computeTurnSignature() =>
+      '${engine.currentTurnIdx}_${engine.hasRolled}_${engine.sixBonusEventId}_${engine.captureEventId}';
+
+  void _tickOnlineTurnTimer() {
+    if (!_isOnline || !mounted || engine.winnerLabel != null) return;
+    if (engine.isRolling || engine.isMoving) return;
+
+    if (_turnRemainingSec > 1) {
+      setState(() => _turnRemainingSec -= 1);
+      if (engine.isLocalPlayersTurn && _turnRemainingSec <= 5) {
+        SoundManager.instance.playTick();
+        if (GameStore.hapticsEnabled) HapticFeedback.selectionClick();
+      }
+      return;
+    }
+
+    if (engine.isLocalPlayersTurn) {
+      setState(() => _turnRemainingSec = 0);
+      _handleLocalTurnTimeout();
+    } else {
+      setState(() => _turnRemainingSec = 0);
+    }
+  }
+
+  Future<void> _handleLocalTurnTimeout() async {
+    if (_autoPlayingTimeout || !mounted) return;
+    _autoPlayingTimeout = true;
+    _consecutiveTimeouts += 1;
+
+    final msg = _consecutiveTimeouts >= 3
+        ? S.t('afk_warning')
+        : S.t('timer_timeout_auto');
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(msg), duration: const Duration(seconds: 2)),
+    );
+
+    try {
+      await engine.forceAutoPlayOnTimeout();
+    } finally {
+      _autoPlayingTimeout = false;
+      if (mounted) {
+        setState(() {
+          _turnRemainingSec = _onlineTurnSeconds;
+          _lastTurnSig = _computeTurnSignature();
+        });
+      }
     }
   }
 
@@ -186,7 +245,17 @@ class _GameScreenState extends State<GameScreen> {
   }
 
   void _onUpdate() {
-    // 1. Track local human sixes & captures for Hard Daily Missions
+    if (_isOnline) {
+      final sig = _computeTurnSignature();
+      if (sig != _lastTurnSig) {
+        _lastTurnSig = sig;
+        _turnRemainingSec = _onlineTurnSeconds;
+        if (!_autoPlayingTimeout && engine.isLocalPlayersTurn) {
+          _consecutiveTimeouts = 0;
+        }
+      }
+    }
+
     if (engine.sixBonusEventId < _lastTrackedSixId) {
       _lastTrackedSixId = engine.sixBonusEventId;
     } else if (engine.sixBonusEventId > _lastTrackedSixId) {
@@ -211,7 +280,6 @@ class _GameScreenState extends State<GameScreen> {
       }
     }
 
-    // 2. Record Match Outcome & Hard Economy Reward
     if (engine.winnerLabel != null && !_rewardHandled) {
       _rewardHandled = true;
       final won = _didLocalPlayerWin();
@@ -249,6 +317,7 @@ class _GameScreenState extends State<GameScreen> {
   @override
   void dispose() {
     _onlineTimer?.cancel();
+    _turnTimer?.cancel();
     if (!_isOnline && engine.winnerLabel == null) {
       GameStore.savedMatch = engine.exportSnapshot();
     }
@@ -457,7 +526,7 @@ class _GameScreenState extends State<GameScreen> {
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                         child: SizedBox(
-                          height: 58,
+                          height: 60,
                           child: Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
@@ -468,7 +537,7 @@ class _GameScreenState extends State<GameScreen> {
                         ),
                       ),
 
-                      // 3. Rock-Solid Board + 3D Pawns + 6 Bonus Overlay
+                      // 3. Rock-Solid Board + Themes + Move Preview + 3D Pawns
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 10),
                         child: ConstrainedBox(
@@ -490,7 +559,7 @@ class _GameScreenState extends State<GameScreen> {
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                         child: SizedBox(
-                          height: 58,
+                          height: 60,
                           child: Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
@@ -594,7 +663,7 @@ class _GameScreenState extends State<GameScreen> {
 
   Widget _cornerPlayerDock(PlayerColor color, {required bool isRightSide}) {
     if (!engine.activePlayers.contains(color)) {
-      return const SizedBox(width: 132, height: 58);
+      return const SizedBox(width: 132, height: 60);
     }
 
     final isTurn = engine.currentPlayer == color && engine.winnerLabel == null;
@@ -608,16 +677,18 @@ class _GameScreenState extends State<GameScreen> {
     final cVal = engine.colorValue(color);
     final team = engine.teamTag(color);
 
-    final avatarBox = Container(
+    final rawAvatar = Container(
       width: 48,
       height: 48,
       decoration: BoxDecoration(
         color: isAssisting ? MicahColors.electricCyan.withAlpha(42) : cVal.withAlpha(48),
         borderRadius: BorderRadius.circular(13),
         border: Border.all(
-          color: isTurn
-              ? MicahColors.neonLime
-              : (isAssisting ? MicahColors.electricCyan : cVal.withAlpha(170)),
+          color: (_isOnline && isTurn)
+              ? Colors.transparent
+              : (isTurn
+                  ? MicahColors.neonLime
+                  : (isAssisting ? MicahColors.electricCyan : cVal.withAlpha(170))),
           width: isTurn ? 1.8 : 1.2,
         ),
       ),
@@ -647,12 +718,21 @@ class _GameScreenState extends State<GameScreen> {
       ),
     );
 
+    final Widget avatarBox = (_isOnline && isTurn)
+        ? OnlineTurnTimerRing(
+            remainingSeconds: _turnRemainingSec,
+            maxSeconds: _onlineTurnSeconds,
+            child: rawAvatar,
+          )
+        : rawAvatar;
+
     final diceBox = AnimatedRollingDice(
       value: engine.diceValue,
       isTurn: isTurn,
       isRolling: isTurn && engine.isRolling,
       canRoll: canRoll,
       onTap: () {
+        _consecutiveTimeouts = 0;
         if (GameStore.hapticsEnabled) HapticFeedback.mediumImpact();
         engine.rollDice();
       },
@@ -671,7 +751,7 @@ class _GameScreenState extends State<GameScreen> {
     );
 
     return SizedBox(
-      height: 58,
+      height: 60,
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: isRightSide
@@ -681,4 +761,3 @@ class _GameScreenState extends State<GameScreen> {
     );
   }
 }
-                      
