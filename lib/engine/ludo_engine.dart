@@ -4,7 +4,7 @@ import 'package:flutter/services.dart';
 import '../audio/sound_manager.dart';
 import '../data/game_store.dart';
 import '../l10n/app_strings.dart';
-import '../theme/micah_theme.dart';
+import '../theme/shop_catalog.dart';
 
 enum GameMode { classic, computer, team }
 enum RuleVariant { classic, quick }
@@ -20,6 +20,22 @@ class Token {
 
   bool get isInYard => progress == -1;
   bool get isHome => progress == 56;
+}
+
+class MovePreview {
+  final Token token;
+  final List<double> pos;
+  final Color color;
+  final bool isCapture;
+  final bool isSafeOrHome;
+
+  const MovePreview({
+    required this.token,
+    required this.pos,
+    required this.color,
+    required this.isCapture,
+    required this.isSafeOrHome,
+  });
 }
 
 class LudoEngine extends ChangeNotifier {
@@ -308,6 +324,7 @@ class LudoEngine extends ChangeNotifier {
         ? '${playerName(currentPlayer)} ${S.t('bot_playing')}'
         : '${playerName(currentPlayer)} ${S.t('turn_suffix')}';
   }
+
   String playerName(PlayerColor c) {
     final name = customNames[c];
     if (name != null && name.trim().isNotEmpty) {
@@ -323,11 +340,12 @@ class LudoEngine extends ChangeNotifier {
   }
 
   Color colorValue(PlayerColor c) {
+    final theme = ShopCatalog.boardThemeById(GameStore.selectedBoardTheme);
     return switch (c) {
-      PlayerColor.red => MicahColors.ludoRed,
-      PlayerColor.green => MicahColors.ludoGreen,
-      PlayerColor.yellow => MicahColors.ludoYellow,
-      PlayerColor.blue => MicahColors.ludoBlue,
+      PlayerColor.red => theme.redColor,
+      PlayerColor.green => theme.greenColor,
+      PlayerColor.yellow => theme.yellowColor,
+      PlayerColor.blue => theme.blueColor,
     };
   }
 
@@ -473,6 +491,61 @@ class LudoEngine extends ChangeNotifier {
   List<Token> get movableTokens {
     if (!hasRolled || isMoving || winnerLabel != null || !isLocalPlayersTurn) return [];
     return tokens[controllableColor]!.where((t) => canMove(t, diceValue)).toList();
+  }
+
+  /// Move Destination Preview: የሚንቀሳቀሱ ጠጠሮች የሚያርፉበትን ሳጥን (መብላት/Safe/መደበኛ) ይጠቁማል
+  List<MovePreview> get moveDestinationPreviews {
+    if (!hasRolled || isMoving || isRolling || winnerLabel != null || !isLocalPlayersTurn || isCurrentPlayerBot) {
+      return const [];
+    }
+    final moves = movableTokens;
+    if (moves.isEmpty) return const [];
+
+    final previews = <MovePreview>[];
+    for (final t in moves) {
+      final nextProg = t.isInYard ? 0 : t.progress + diceValue;
+      late final List<double> destPos;
+      bool isCap = false;
+      bool isSafe = false;
+
+      if (nextProg <= 50) {
+        final gIdx = (startOffsets[t.owner]! + nextProg) % 52;
+        destPos = [mainPath[gIdx][0].toDouble(), mainPath[gIdx][1].toDouble()];
+        isSafe = safeSquares.contains(gIdx);
+        if (!isSafe && !isBlockedByOpponent(gIdx, t.owner)) {
+          isCap = _bestOpponentAt(gIdx, t.owner) != null;
+        }
+      } else {
+        final hIdx = (nextProg - 51).clamp(0, 5);
+        final hc = homeColumns[t.owner]![hIdx];
+        destPos = [hc[0].toDouble(), hc[1].toDouble()];
+        isSafe = true;
+      }
+
+      previews.add(MovePreview(
+        token: t,
+        pos: destPos,
+        color: colorValue(t.owner),
+        isCapture: isCap,
+        isSafeOrHome: isSafe,
+      ));
+    }
+    return previews;
+  }
+
+  /// ለOnline-Only 15s Timer ሰዓት ሲያልቅ ዳይሱን ወይም ጠጠሩን በራሱ ያጫውታል
+  Future<void> forceAutoPlayOnTimeout() async {
+    if (!isOnline || !isLocalPlayersTurn || isRolling || isMoving || winnerLabel != null || _disposed) {
+      return;
+    }
+    if (!hasRolled) {
+      await rollDice();
+      return;
+    }
+    final moves = movableTokens;
+    if (moves.isNotEmpty) {
+      await moveToken(_chooseExpertMove(moves));
+    }
   }
 
   Future<void> rollDice() async {
@@ -662,7 +735,6 @@ class LudoEngine extends ChangeNotifier {
     }
     return false;
   }
-
   Future<void> moveToken(Token t) async {
     if (!hasRolled || isMoving || !canMove(t, diceValue) || _disposed || !isLocalPlayersTurn) {
       return;
