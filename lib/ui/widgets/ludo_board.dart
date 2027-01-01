@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../../data/game_store.dart';
 import '../../engine/ludo_engine.dart';
 import '../../theme/micah_theme.dart';
+import '../../theme/shop_catalog.dart';
 
 class LudoBoardWidget extends StatelessWidget {
   final LudoEngine engine;
@@ -11,6 +12,8 @@ class LudoBoardWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = ShopCatalog.boardThemeById(GameStore.selectedBoardTheme);
+
     return RepaintBoundary(
       child: AspectRatio(
         aspectRatio: 1,
@@ -18,11 +21,18 @@ class LudoBoardWidget extends StatelessWidget {
           padding: const EdgeInsets.all(5),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(20),
-            color: MicahColors.midnightNavy,
-            border: Border.all(color: MicahColors.cyanHairline, width: 1.8),
+            color: theme.frameColor,
+            gradient: theme.isWoodFrame
+                ? const LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [Color(0xFF5A331C), Color(0xFF3E2212), Color(0xFF2B160B)],
+                  )
+                : null,
+            border: Border.all(color: theme.borderColor.withAlpha(195), width: 2.0),
             boxShadow: [
               BoxShadow(
-                color: MicahColors.electricCyan.withAlpha(55),
+                color: theme.glowColor.withAlpha(62),
                 blurRadius: 16,
               ),
             ],
@@ -33,6 +43,7 @@ class LudoBoardWidget extends StatelessWidget {
               final cell = size / 15;
               final movable = engine.movableTokens.toSet();
               final blockades = engine.activeBlockades;
+              final previews = engine.moveDestinationPreviews;
 
               final Map<String, List<Token>> grouped = {};
               for (final player in engine.activePlayers) {
@@ -63,6 +74,7 @@ class LudoBoardWidget extends StatelessWidget {
                           yardNames: {
                             for (final c in engine.activePlayers) c: engine.playerName(c),
                           },
+                          theme: theme,
                         ),
                       ),
                     ),
@@ -87,6 +99,53 @@ class LudoBoardWidget extends StatelessWidget {
                               Icons.shield_rounded,
                               size: (cell * 0.42).clamp(8.0, 14.0),
                               color: b.color,
+                            ),
+                          ),
+                        ),
+                      ),
+
+                    // Move Destination Preview Overlay (የማረፊያ ሳጥን ጥቆማ)
+                    for (final p in previews)
+                      Positioned(
+                        left: p.pos[1] * cell,
+                        top: p.pos[0] * cell,
+                        width: cell,
+                        height: cell,
+                        child: IgnorePointer(
+                          child: Center(
+                            child: Container(
+                              width: cell * 0.74,
+                              height: cell * 0.74,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: (p.isCapture
+                                        ? MicahColors.ludoRed
+                                        : (p.isSafeOrHome
+                                            ? MicahColors.neonLime
+                                            : MicahColors.electricCyan))
+                                    .withAlpha(48),
+                                border: Border.all(
+                                  color: p.isCapture
+                                      ? MicahColors.ludoRed
+                                      : (p.isSafeOrHome
+                                          ? MicahColors.neonLime
+                                          : MicahColors.electricCyan),
+                                  width: 2.0,
+                                ),
+                              ),
+                              child: Icon(
+                                p.isCapture
+                                    ? Icons.gps_fixed_rounded
+                                    : (p.isSafeOrHome ? Icons.verified_rounded : Icons.circle),
+                                size: (p.isCapture || p.isSafeOrHome)
+                                    ? (cell * 0.42).clamp(9.0, 14.0)
+                                    : (cell * 0.24).clamp(5.0, 8.0),
+                                color: p.isCapture
+                                    ? MicahColors.ludoRed
+                                    : (p.isSafeOrHome
+                                        ? MicahColors.neonLime
+                                        : MicahColors.electricCyan),
+                              ),
                             ),
                           ),
                         ),
@@ -171,7 +230,6 @@ class LudoBoardWidget extends StatelessWidget {
   }
 }
 
-/// ጠጠሩ ወደ ላይ ሲዘል ጥላው መሬት ላይ የሚቀር 3D Hop Widget
 class _SmoothTokenHop extends StatefulWidget {
   final bool isHopping;
   final int hopTick;
@@ -235,14 +293,12 @@ class _SmoothTokenHopState extends State<_SmoothTokenHop>
           fit: StackFit.expand,
           clipBehavior: Clip.none,
           children: [
-            // Ground Layer: Stationary Dynamic Shadow + Neon Selection Ring
             CustomPaint(
               painter: _PawnGroundPainter(
                 hopArc: arc,
                 highlighted: widget.highlighted,
               ),
             ),
-            // Lifted 3D Pawn Layer
             Transform.translate(
               offset: Offset(0, -lift),
               child: Transform.scale(scale: scale, child: child),
@@ -280,7 +336,6 @@ class _PawnGroundPainter extends CustomPainter {
       );
     }
 
-    // Dynamic Ground Shadow (ጠጠሩ ወደ ላይ ሲዘል ጥላው ይጠባልና ይፈዛል)
     final sScale = 1.0 - hopArc * 0.28;
     final sAlpha = (120 - hopArc * 50).toInt().clamp(40, 125);
     canvas.drawOval(
@@ -298,7 +353,6 @@ class _PawnGroundPainter extends CustomPainter {
       old.hopArc != hopArc || old.highlighted != highlighted;
 }
 
-/// 3D Sculpted Pawn (Pedestal Base + Volumetric Body + Collar + Glossy Sphere Head)
 class _Sculpted3DPawnPainter extends CustomPainter {
   final Color color;
   _Sculpted3DPawnPainter({required this.color});
@@ -312,7 +366,6 @@ class _Sculpted3DPawnPainter extends CustomPainter {
     final bright = Color.lerp(color, Colors.white, 0.45)!;
     final gleam = Color.lerp(color, Colors.white, 0.78)!;
 
-    // 1. 3D Pedestal Base (Lower Dark Rim)
     final lowerBase = Rect.fromCenter(
       center: Offset(w * 0.5, h * 0.84),
       width: w * 0.74,
@@ -328,7 +381,6 @@ class _Sculpted3DPawnPainter extends CustomPainter {
         ).createShader(lowerBase),
     );
 
-    // 2. 3D Pedestal Upper Lip
     final upperBase = Rect.fromCenter(
       center: Offset(w * 0.5, h * 0.80),
       width: w * 0.72,
@@ -351,7 +403,6 @@ class _Sculpted3DPawnPainter extends CustomPainter {
         ..strokeWidth = 0.8,
     );
 
-    // 3. Sculpted 3D Conical Body (Multi-stop Cylindrical Shading)
     final bodyPath = Path()
       ..moveTo(w * 0.22, h * 0.80)
       ..quadraticBezierTo(w * 0.34, h * 0.54, w * 0.41, h * 0.39)
@@ -379,7 +430,6 @@ class _Sculpted3DPawnPainter extends CustomPainter {
         ..strokeWidth = 0.85,
     );
 
-    // Vertical Specular Highlight Strip on Body
     final shinePath = Path()
       ..moveTo(w * 0.36, h * 0.77)
       ..quadraticBezierTo(w * 0.41, h * 0.57, w * 0.45, h * 0.43)
@@ -388,7 +438,6 @@ class _Sculpted3DPawnPainter extends CustomPainter {
       ..close();
     canvas.drawPath(shinePath, Paint()..color = Colors.white.withAlpha(70));
 
-    // 4. 3D Neck Collar Ring
     final collar = Rect.fromCenter(
       center: Offset(w * 0.5, h * 0.40),
       width: w * 0.36,
@@ -409,7 +458,6 @@ class _Sculpted3DPawnPainter extends CustomPainter {
         ..strokeWidth = 0.7,
     );
 
-    // 5. Glossy 3D Sphere Head
     final headCenter = Offset(w * 0.50, h * 0.25);
     final headR = w * 0.265;
     canvas.drawCircle(
@@ -432,7 +480,6 @@ class _Sculpted3DPawnPainter extends CustomPainter {
         ..strokeWidth = 0.85,
     );
 
-    // Top-Left Specular Gleam on Sphere
     canvas.drawOval(
       Rect.fromCenter(
         center: Offset(w * 0.41, h * 0.19),
@@ -528,20 +575,22 @@ class _CaptureBurstPainter extends CustomPainter {
 
 class _MicahBoardPainter extends CustomPainter {
   final Map<PlayerColor, String> yardNames;
-  _MicahBoardPainter({required this.yardNames});
+  final BoardThemeSpec theme;
+
+  _MicahBoardPainter({required this.yardNames, required this.theme});
 
   @override
   void paint(Canvas canvas, Size size) {
     final c = size.width / 15;
-    canvas.drawRect(Offset.zero & size, Paint()..color = MicahColors.iceWhite);
+    canvas.drawRect(Offset.zero & size, Paint()..color = theme.trackBg);
 
     final thinGrid = Paint()
-      ..color = const Color(0xFF1E293B)
+      ..color = theme.gridColor
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.0;
 
     final thickBorder = Paint()
-      ..color = const Color(0xFF0F172A)
+      ..color = theme.isWoodFrame ? const Color(0xFF3E2212) : const Color(0xFF0F172A)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.5;
 
@@ -550,16 +599,16 @@ class _MicahBoardPainter extends CustomPainter {
     }
 
     for (int i = 1; i <= 5; i++) {
-      fillCell(7, i, MicahColors.ludoRed);
-      fillCell(i, 7, MicahColors.ludoGreen);
-      fillCell(7, 14 - i, MicahColors.ludoYellow);
-      fillCell(14 - i, 7, MicahColors.ludoBlue);
+      fillCell(7, i, theme.redColor);
+      fillCell(i, 7, theme.greenColor);
+      fillCell(7, 14 - i, theme.yellowColor);
+      fillCell(14 - i, 7, theme.blueColor);
     }
 
-    fillCell(6, 1, MicahColors.ludoRed);
-    fillCell(1, 8, MicahColors.ludoGreen);
-    fillCell(8, 13, MicahColors.ludoYellow);
-    fillCell(13, 6, MicahColors.ludoBlue);
+    fillCell(6, 1, theme.redColor);
+    fillCell(1, 8, theme.greenColor);
+    fillCell(8, 13, theme.yellowColor);
+    fillCell(13, 6, theme.blueColor);
 
     for (int r = 0; r < 15; r++) {
       for (int col = 0; col < 15; col++) {
@@ -574,6 +623,24 @@ class _MicahBoardPainter extends CustomPainter {
       }
     }
 
+    void drawTibebDiamonds(double xStart, double yCenter, double width) {
+      const colors = [Color(0xFF0F9D58), Color(0xFFF4B400), Color(0xFFD62828)];
+      final step = c * 0.42;
+      final count = (width / step).floor();
+      final startX = xStart + (width - count * step) / 2 + step / 2;
+      final r = c * 0.13;
+      for (int i = 0; i < count; i++) {
+        final cx = startX + i * step;
+        final diamond = Path()
+          ..moveTo(cx, yCenter - r)
+          ..lineTo(cx + r, yCenter)
+          ..lineTo(cx, yCenter + r)
+          ..lineTo(cx - r, yCenter)
+          ..close();
+        canvas.drawPath(diamond, Paint()..color = colors[i % colors.length]);
+      }
+    }
+
     void drawYard(double x, double y, Color color, PlayerColor owner, bool labelAtTop) {
       final outer = RRect.fromRectAndRadius(
         Rect.fromLTWH(x, y, c * 6, c * 6),
@@ -582,12 +649,27 @@ class _MicahBoardPainter extends CustomPainter {
       canvas.drawRRect(outer, Paint()..color = color);
       canvas.drawRRect(outer, thickBorder);
 
+      if (theme.isWoodFrame) {
+        canvas.drawRRect(
+          outer.deflate(2.0),
+          Paint()
+            ..color = MicahColors.royalGold.withAlpha(140)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.2,
+        );
+      }
+
       final inner = RRect.fromRectAndRadius(
         Rect.fromLTWH(x + c * 0.85, y + c * 0.85, c * 4.3, c * 4.3),
         const Radius.circular(8),
       );
-      canvas.drawRRect(inner, Paint()..color = Colors.white);
+      canvas.drawRRect(inner, Paint()..color = theme.trackBg);
       canvas.drawRRect(inner, thinGrid);
+
+      if (theme.hasTibebAccent) {
+        drawTibebDiamonds(x + c * 1.1, y + c * 1.12, c * 3.8);
+        drawTibebDiamonds(x + c * 1.1, y + c * 4.88, c * 3.8);
+      }
 
       for (final dr in [2.0, 4.0]) {
         for (final dc in [2.0, 4.0]) {
@@ -624,10 +706,10 @@ class _MicahBoardPainter extends CustomPainter {
       }
     }
 
-    drawYard(0, 0, MicahColors.ludoRed, PlayerColor.red, true);
-    drawYard(c * 9, 0, MicahColors.ludoGreen, PlayerColor.green, true);
-    drawYard(0, c * 9, MicahColors.ludoBlue, PlayerColor.blue, false);
-    drawYard(c * 9, c * 9, MicahColors.ludoYellow, PlayerColor.yellow, false);
+    drawYard(0, 0, theme.redColor, PlayerColor.red, true);
+    drawYard(c * 9, 0, theme.greenColor, PlayerColor.green, true);
+    drawYard(0, c * 9, theme.blueColor, PlayerColor.blue, false);
+    drawYard(c * 9, c * 9, theme.yellowColor, PlayerColor.yellow, false);
 
     final center = Offset(c * 7.5, c * 7.5);
     void drawTri(Offset a, Offset b, Color col) {
@@ -640,10 +722,10 @@ class _MicahBoardPainter extends CustomPainter {
       canvas.drawPath(path, thickBorder);
     }
 
-    drawTri(Offset(c * 6, c * 6), Offset(c * 6, c * 9), MicahColors.ludoRed);
-    drawTri(Offset(c * 6, c * 6), Offset(c * 9, c * 6), MicahColors.ludoGreen);
-    drawTri(Offset(c * 9, c * 6), Offset(c * 9, c * 9), MicahColors.ludoYellow);
-    drawTri(Offset(c * 6, c * 9), Offset(c * 9, c * 9), MicahColors.ludoBlue);
+    drawTri(Offset(c * 6, c * 6), Offset(c * 6, c * 9), theme.redColor);
+    drawTri(Offset(c * 6, c * 6), Offset(c * 9, c * 6), theme.greenColor);
+    drawTri(Offset(c * 9, c * 6), Offset(c * 9, c * 9), theme.yellowColor);
+    drawTri(Offset(c * 6, c * 9), Offset(c * 9, c * 9), theme.blueColor);
 
     void drawSymbol(int r, int col, String sym, Color colr, double scale) {
       final tp = TextPainter(
@@ -656,17 +738,18 @@ class _MicahBoardPainter extends CustomPainter {
       tp.paint(canvas, Offset(col * c + (c - tp.width) / 2, r * c + (c - tp.height) / 2));
     }
 
-    drawSymbol(2, 6, '☆', const Color(0xFF64748B), 0.72);
-    drawSymbol(6, 12, '☆', const Color(0xFF64748B), 0.72);
-    drawSymbol(12, 8, '☆', const Color(0xFF64748B), 0.72);
-    drawSymbol(8, 2, '☆', const Color(0xFF64748B), 0.72);
+    final starCol = theme.isWoodFrame ? const Color(0xFF8C5A2B) : const Color(0xFF64748B);
+    drawSymbol(2, 6, '☆', starCol, 0.72);
+    drawSymbol(6, 12, '☆', starCol, 0.72);
+    drawSymbol(12, 8, '☆', starCol, 0.72);
+    drawSymbol(8, 2, '☆', starCol, 0.72);
 
-    drawSymbol(7, 0, '→', MicahColors.ludoRed, 0.68);
-    drawSymbol(0, 7, '↓', MicahColors.ludoGreen, 0.68);
-    drawSymbol(7, 14, '←', MicahColors.ludoYellow, 0.68);
-    drawSymbol(14, 7, '↑', MicahColors.ludoBlue, 0.68);
+    drawSymbol(7, 0, '→', theme.redColor, 0.68);
+    drawSymbol(0, 7, '↓', theme.greenColor, 0.68);
+    drawSymbol(7, 14, '←', theme.yellowColor, 0.68);
+    drawSymbol(14, 7, '↑', theme.blueColor, 0.68);
   }
 
   @override
-  bool shouldRepaint(covariant _MicahBoardPainter old) => false;
+  bool shouldRepaint(covariant _MicahBoardPainter old) => old.theme.id != theme.id;
 }
