@@ -132,7 +132,7 @@ class GameStore {
   static int missionHardWins = 0;
   static Set<String> claimedMissions = {};
 
-  // Theme & Dice Skin Shop State (ለዙር 2 ዝግጁ)
+  // Theme & Dice Skin Shop State
   static String selectedBoardTheme = 'cyber_neon';
   static Set<String> ownedBoardThemes = {'cyber_neon'};
   static String selectedDiceSkin = 'classic_white';
@@ -290,6 +290,37 @@ class GameStore {
     return reward;
   }
 
+  static bool isBoardThemeOwned(String id) => ownedBoardThemes.contains(id);
+  static bool isDiceSkinOwned(String id) => ownedDiceSkins.contains(id);
+
+  static bool buyOrSelectBoardTheme(String id, int price) {
+    if (ownedBoardThemes.contains(id)) {
+      selectedBoardTheme = id;
+      notify();
+      return true;
+    }
+    if (coins < price) return false;
+    coins -= price;
+    ownedBoardThemes.add(id);
+    selectedBoardTheme = id;
+    notify();
+    return true;
+  }
+
+  static bool buyOrSelectDiceSkin(String id, int price) {
+    if (ownedDiceSkins.contains(id)) {
+      selectedDiceSkin = id;
+      notify();
+      return true;
+    }
+    if (coins < price) return false;
+    coins -= price;
+    ownedDiceSkins.add(id);
+    selectedDiceSkin = id;
+    notify();
+    return true;
+  }
+
   static String get rankTierKey {
     if (totalWins >= 50) return 'rank_grandmaster';
     if (totalWins >= 30) return 'rank_diamond';
@@ -359,7 +390,6 @@ class GameStore {
             _addXp(60);
         }
       } else {
-        // Local Pass & Play: 0 Coins (Anti-farming), XP only
         earnedCoins = 0;
         _addXp(15);
       }
@@ -401,7 +431,6 @@ class GameStore {
 
     lang = p.getString('lang') == 'am' ? AppLang.am : AppLang.en;
 
-    // One-time migration from demo auto-coins (12,500) to Hard Economy (0 start)
     final migrated = p.getBool('economyMigratedV2') ?? false;
     if (!migrated) {
       isProfileSetupDone = false;
@@ -424,6 +453,10 @@ class GameStore {
       missionCaptures = 0;
       missionHardWins = 0;
       claimedMissions = {};
+      selectedBoardTheme = 'cyber_neon';
+      ownedBoardThemes = {'cyber_neon'};
+      selectedDiceSkin = 'classic_white';
+      ownedDiceSkins = {'classic_white'};
       await p.setBool('economyMigratedV2', true);
     } else {
       isProfileSetupDone = p.getBool('isProfileSetupDone') ?? false;
