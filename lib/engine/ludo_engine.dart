@@ -291,7 +291,6 @@ class LudoEngine extends ChangeNotifier {
   PlayerColor get currentPlayer => activePlayers[currentTurnIdx];
   bool get isCurrentPlayerBot => !isOnline && bots.contains(currentPlayer);
 
-  /// በ2v2 ቡድን ጨዋታ አንድ ተጫዋች ጠጠሮቹን አስገብቶ ሲጨርስ የጓደኛውን ጠጠር እያገዘ መሆኑን ይጠቁማል
   bool isPlayerAssisting(PlayerColor c) {
     if (mode != GameMode.team || winnerLabel != null) return false;
     return homeCount(c) >= tokensNeededToWin &&
@@ -309,7 +308,6 @@ class LudoEngine extends ChangeNotifier {
         ? '${playerName(currentPlayer)} ${S.t('bot_playing')}'
         : '${playerName(currentPlayer)} ${S.t('turn_suffix')}';
   }
-
   String playerName(PlayerColor c) {
     final name = customNames[c];
     if (name != null && name.trim().isNotEmpty) {
@@ -391,7 +389,6 @@ class LudoEngine extends ChangeNotifier {
     return [pos[0].toDouble(), pos[1].toDouble()];
   }
 
-  /// ዓለም አቀፍ Blockade ህግ፦ መደበኛ ሳጥን ላይ 2+ የተቃራኒ ጠጠሮች ካሉ ማረፍም ሆነ ማለፍ ይታገዳል
   bool isBlockedByOpponent(int globalIdx, PlayerColor mover) {
     if (safeSquares.contains(globalIdx)) return false;
     final Map<int, int> oppGroupCounts = {};
@@ -411,7 +408,6 @@ class LudoEngine extends ChangeNotifier {
     return false;
   }
 
-  /// ቦርዱ ላይ የShield ምልክት ለማሳየት ሁሉንም ንቁ Blockade ሳጥኖች ይመልሳል
   List<({List<double> pos, Color color})> get activeBlockades {
     final Map<int, Map<int, List<PlayerColor>>> bySquare = {};
     for (final entry in tokens.entries) {
@@ -590,26 +586,6 @@ class LudoEngine extends ChangeNotifier {
     double bestScore = -1e9;
 
     for (final t in moves) {
-      if (t.progress + diceValue == 56) return t;
-    }
-    for (final t in moves) {
-      if (!t.isInYard && t.progress + diceValue <= 50) {
-        final target = (startOffsets[t.owner]! + t.progress + diceValue) % 52;
-        if (safeSquares.contains(target)) return t;
-      }
-    }
-    for (final t in moves) {
-      if (t.isInYard && diceValue == 6) return t;
-    }
-    final sorted = List<Token>.from(moves)..sort((a, b) => b.progress.compareTo(a.progress));
-    return sorted.first;
-  }
-
-  Token _chooseExpertMove(List<Token> moves) {
-    Token best = moves.first;
-    double bestScore = -1e9;
-
-    for (final t in moves) {
       double score = 0;
       final nextProg = t.isInYard ? 0 : t.progress + diceValue;
 
@@ -618,7 +594,7 @@ class LudoEngine extends ChangeNotifier {
         final isPartOfBlock =
             !safeSquares.contains(curGlobal) && _friendlyCountAt(curGlobal, t.owner, exclude: t) >= 1;
         if (isPartOfBlock) {
-          score -= 22; // ጠንካራ Blockን ያለምክንያት አለመስበር
+          score -= 22;
         } else if (_isThreatened(curGlobal, t.owner)) {
           score += 75 + t.progress * 0.8;
         }
@@ -639,7 +615,6 @@ class LudoEngine extends ChangeNotifier {
         if (safeSquares.contains(targetGlobal)) {
           score += 52;
         } else if (_friendlyCountAt(targetGlobal, t.owner, exclude: t) >= 1) {
-          // አዲስ Blockade መፍጠር ትልቅ ስትራቴጂካዊ ዋጋ አለው
           score += 64;
         } else if (_isThreatened(targetGlobal, t.owner)) {
           score -= (60 + nextProg * 0.7);
