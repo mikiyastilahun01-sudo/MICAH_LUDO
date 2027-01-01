@@ -99,7 +99,6 @@ class _GameScreenState extends State<GameScreen> {
         final payload = _queuedState!;
         _queuedState = null;
 
-        // Version ገና አይጨምርም — ከServer 200 OK ከተመለሰ በኋላ ብቻ ነው የሚጸድቀው
         final expectedVer = _syncedVersion;
         final nextVer = expectedVer + 1;
         final nextTurnUid = widget.onlinePlayerUids?[engine.currentPlayer];
@@ -275,7 +274,7 @@ class _GameScreenState extends State<GameScreen> {
                 children: [
                   Column(
                     children: [
-                      // 1. Fixed-Height Top Status & Badge Bar
+                      // 1. Fixed-Height Top Status & Assist/AI/Online Badge Bar
                       Padding(
                         padding: EdgeInsets.fromLTRB(12, compact ? 4 : 8, 12, 4),
                         child: SizedBox(
@@ -313,6 +312,25 @@ class _GameScreenState extends State<GameScreen> {
                                           ),
                                         ),
                                       ),
+                                      if (engine.isAssistingTeammate) ...[
+                                        const SizedBox(width: 6),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                          decoration: BoxDecoration(
+                                            color: MicahColors.neonLime.withAlpha(35),
+                                            borderRadius: BorderRadius.circular(8),
+                                            border: Border.all(color: MicahColors.neonLime, width: 1),
+                                          ),
+                                          child: Text(
+                                            S.t('assist_badge'),
+                                            style: const TextStyle(
+                                              color: MicahColors.neonLime,
+                                              fontSize: 9.5,
+                                              fontWeight: FontWeight.w900,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
                                     ],
                                   ),
                                 ),
@@ -387,7 +405,7 @@ class _GameScreenState extends State<GameScreen> {
                         ),
                       ),
 
-                      // 3. Rock-Solid Responsive Board + 6 Bonus Overlay
+                      // 3. Rock-Solid Board + 3D Pawns + 6 Bonus Overlay
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 10),
                         child: ConstrainedBox(
@@ -519,10 +537,11 @@ class _GameScreenState extends State<GameScreen> {
 
   Widget _cornerPlayerDock(PlayerColor color, {required bool isRightSide}) {
     if (!engine.activePlayers.contains(color)) {
-      return const SizedBox(width: 130, height: 58);
+      return const SizedBox(width: 132, height: 58);
     }
 
     final isTurn = engine.currentPlayer == color && engine.winnerLabel == null;
+    final isAssisting = engine.isPlayerAssisting(color);
     final canRoll = isTurn &&
         engine.isLocalPlayersTurn &&
         !engine.hasRolled &&
@@ -533,13 +552,15 @@ class _GameScreenState extends State<GameScreen> {
     final team = engine.teamTag(color);
 
     final avatarBox = Container(
-      width: 46,
-      height: 46,
+      width: 48,
+      height: 48,
       decoration: BoxDecoration(
-        color: cVal.withAlpha(48),
+        color: isAssisting ? MicahColors.electricCyan.withAlpha(42) : cVal.withAlpha(48),
         borderRadius: BorderRadius.circular(13),
         border: Border.all(
-          color: isTurn ? MicahColors.neonLime : cVal.withAlpha(170),
+          color: isTurn
+              ? MicahColors.neonLime
+              : (isAssisting ? MicahColors.electricCyan : cVal.withAlpha(170)),
           width: isTurn ? 1.8 : 1.2,
         ),
       ),
@@ -547,13 +568,23 @@ class _GameScreenState extends State<GameScreen> {
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           Icon(
-            engine.bots.contains(color) ? Icons.smart_toy_rounded : Icons.person_rounded,
-            color: Colors.white,
-            size: 19,
+            isAssisting
+                ? Icons.people_alt_rounded
+                : (engine.bots.contains(color) ? Icons.smart_toy_rounded : Icons.person_rounded),
+            color: isAssisting ? MicahColors.neonLime : Colors.white,
+            size: 18,
           ),
           Text(
-            team.isNotEmpty ? team.replaceAll('TEAM ', 'T') : '⚔${engine.captures[color] ?? 0}',
-            style: const TextStyle(color: MicahColors.royalGold, fontSize: 10, fontWeight: FontWeight.w800),
+            isAssisting
+                ? S.t('assist_badge')
+                : (team.isNotEmpty ? team.replaceAll('TEAM ', 'T') : '⚔${engine.captures[color] ?? 0}'),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: isAssisting ? MicahColors.neonLime : MicahColors.royalGold,
+              fontSize: isAssisting ? 8.5 : 10,
+              fontWeight: FontWeight.w900,
+            ),
           ),
         ],
       ),
