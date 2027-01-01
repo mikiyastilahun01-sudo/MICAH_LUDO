@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:micah_ludo/data/game_store.dart';
 import 'package:micah_ludo/engine/ludo_engine.dart';
 import 'package:micah_ludo/online/online_service.dart';
@@ -70,12 +71,11 @@ void main() {
     );
 
     final redToken = engine.tokens[PlayerColor.red]!.first..progress = 5;
-    // Two Yellow tokens on safe square 8 -> (26 + 34) % 52 = 8
     engine.tokens[PlayerColor.yellow]![0].progress = 34;
     engine.tokens[PlayerColor.yellow]![1].progress = 34;
 
-    expect(engine.canMove(redToken, 3), isTrue); // Landing on safe square allowed
-    expect(engine.canMove(redToken, 5), isTrue); // Passing safe square allowed
+    expect(engine.canMove(redToken, 3), isTrue);
+    expect(engine.canMove(redToken, 5), isTrue);
 
     engine.hasRolled = true;
     engine.diceValue = 3;
@@ -98,18 +98,16 @@ void main() {
       hapticsEnabled: false,
     );
 
-    // 2 Yellow tokens on non-safe global square 10 -> (26 + 36) % 52 = 10
     engine.tokens[PlayerColor.yellow]![0].progress = 36;
     engine.tokens[PlayerColor.yellow]![1].progress = 36;
     final yellowThird = engine.tokens[PlayerColor.yellow]![2]..progress = 34;
-
     final redToken = engine.tokens[PlayerColor.red]!.first..progress = 7;
 
     expect(engine.activeBlockades.length, 1);
-    expect(engine.canMove(redToken, 2), isTrue);  // Lands on 9 (before block)
-    expect(engine.canMove(redToken, 3), isFalse); // Blocked from landing on 10
-    expect(engine.canMove(redToken, 5), isFalse); // Blocked from passing 10 -> 12
-    expect(engine.canMove(yellowThird, 4), isTrue); // Own token passes own block
+    expect(engine.canMove(redToken, 2), isTrue);
+    expect(engine.canMove(redToken, 3), isFalse);
+    expect(engine.canMove(redToken, 5), isFalse);
+    expect(engine.canMove(yellowThird, 4), isTrue);
     engine.dispose();
   });
 
@@ -126,18 +124,15 @@ void main() {
     expect(engine.isTeammate(PlayerColor.red, PlayerColor.yellow), isTrue);
     expect(engine.isTeammate(PlayerColor.red, PlayerColor.green), isFalse);
 
-    // Red + Yellow on global 10 form a shared Team A blockade
     final redToken = engine.tokens[PlayerColor.red]!.first..progress = 10;
     final yellowToken = engine.tokens[PlayerColor.yellow]!.first..progress = 36;
-    // Green startOffset = 13 -> progress 47 is global 8
     final greenToken = engine.tokens[PlayerColor.green]!.first..progress = 47;
 
     expect(redToken.progress, 10);
     expect(yellowToken.progress, 36);
-    expect(engine.canMove(greenToken, 2), isFalse); // Cannot land on Team A block
-    expect(engine.canMove(greenToken, 4), isFalse); // Cannot pass Team A block
+    expect(engine.canMove(greenToken, 2), isFalse);
+    expect(engine.canMove(greenToken, 4), isFalse);
 
-    // Finish all Red tokens -> Red enters Assist mode for Yellow
     for (final t in engine.tokens[PlayerColor.red]!) {
       t.progress = 56;
     }
@@ -217,5 +212,58 @@ void main() {
 
     host.dispose();
     guest.dispose();
+  });
+
+  test('Hard Economy starts at 0 coins, enforces 7-day streak & daily missions', () async {
+    SharedPreferences.setMockInitialValues({});
+    await GameStore.init();
+    GameStore.sfxEnabled = false;
+    GameStore.musicEnabled = false;
+    GameStore.hapticsEnabled = false;
+
+    expect(GameStore.isProfileSetupDone, isFalse);
+    expect(GameStore.coins, 0);
+    expect(GameStore.level, 1);
+    expect(GameStore.rankTierKey, 'rank_bronze');
+
+    GameStore.completeOnboarding(name: 'Micah', avatar: 3, flag: '🇪🇹');
+    expect(GameStore.isProfileSetupDone, isTrue);
+    expect(GameStore.playerName, 'Micah');
+    expect(GameStore.avatarIndex, 3);
+
+    expect(GameStore.claimDailyStreak(), 30);
+    expect(GameStore.coins, 30);
+    expect(GameStore.dailyClaimed, isTrue);
+    expect(GameStore.claimDailyStreak(), 0);
+
+    final localCoins = GameStore.recordMatchResult(
+      won: true,
+      isOnline: false,
+      mode: GameMode.classic,
+      aiDifficulty: AiDifficulty.medium,
+      hasBots: false,
+    );
+    expect(localCoins, 0);
+
+    final expertCoins = GameStore.recordMatchResult(
+      won: true,
+      isOnline: false,
+      mode: GameMode.computer,
+      aiDifficulty: AiDifficulty.expert,
+      hasBots: true,
+    );
+    expect(expertCoins, 120);
+    expect(GameStore.claimMission('hard_win'), 150);
+    expect(GameStore.claimMission('hard_win'), 0);
+
+    for (int i = 0; i < 5; i++) {
+      GameStore.recordSixRolled();
+    }
+    for (int i = 0; i < 4; i++) {
+      GameStore.recordCapture();
+    }
+    expect(GameStore.claimMission('roll_six'), 40);
+    expect(GameStore.claimMission('capture_tokens'), 80);
+    expect(GameStore.coins, 420);
   });
 }
