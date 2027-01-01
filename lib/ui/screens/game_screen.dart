@@ -50,6 +50,9 @@ class GameScreen extends StatefulWidget {
 class _GameScreenState extends State<GameScreen> {
   late final LudoEngine engine;
   bool _rewardHandled = false;
+  int _lastTrackedSixId = 0;
+  int _lastTrackedCaptureId = 0;
+
   Timer? _onlineTimer;
   int _syncedVersion = 0;
   bool _pushing = false;
@@ -167,20 +170,80 @@ class _GameScreenState extends State<GameScreen> {
     } catch (_) {}
   }
 
+  bool _didLocalPlayerWin() {
+    if (_isOnline) {
+      return engine.homeCount(widget.localOnlineColor!) >= engine.tokensNeededToWin;
+    }
+    if (widget.bots.isEmpty) return true;
+    if (widget.mode == GameMode.team) {
+      final humans = widget.players.where((p) => !widget.bots.contains(p)).toList();
+      if (humans.isEmpty) return false;
+      final h = humans.first;
+      return engine.homeCount(h) >= engine.tokensNeededToWin &&
+          engine.homeCount(engine.teammateOf(h)) >= engine.tokensNeededToWin;
+    }
+    return !widget.bots.contains(engine.currentPlayer);
+  }
+
   void _onUpdate() {
+    // 1. Track local human sixes & captures for Hard Daily Missions
+    if (engine.sixBonusEventId < _lastTrackedSixId) {
+      _lastTrackedSixId = engine.sixBonusEventId;
+    } else if (engine.sixBonusEventId > _lastTrackedSixId) {
+      final delta = engine.sixBonusEventId - _lastTrackedSixId;
+      _lastTrackedSixId = engine.sixBonusEventId;
+      if (!engine.isCurrentPlayerBot && engine.isLocalPlayersTurn) {
+        for (int i = 0; i < delta; i++) {
+          GameStore.recordSixRolled();
+        }
+      }
+    }
+
+    if (engine.captureEventId < _lastTrackedCaptureId) {
+      _lastTrackedCaptureId = engine.captureEventId;
+    } else if (engine.captureEventId > _lastTrackedCaptureId) {
+      final delta = engine.captureEventId - _lastTrackedCaptureId;
+      _lastTrackedCaptureId = engine.captureEventId;
+      if (!engine.isCurrentPlayerBot && engine.isLocalPlayersTurn) {
+        for (int i = 0; i < delta; i++) {
+          GameStore.recordCapture();
+        }
+      }
+    }
+
+    // 2. Record Match Outcome & Hard Economy Reward
     if (engine.winnerLabel != null && !_rewardHandled) {
       _rewardHandled = true;
-      final won = !_isOnline ||
-          engine.homeCount(widget.localOnlineColor!) >= engine.tokensNeededToWin;
-      if (won) {
-        GameStore.recordWin(rewardCoins: 500);
-      } else {
-        GameStore.coins += 100;
-        GameStore.notify();
-      }
+      final won = _didLocalPlayerWin();
+      final earned = GameStore.recordMatchResult(
+        won: won,
+        isOnline: _isOnline,
+        mode: widget.mode,
+        aiDifficulty: widget.aiDifficulty,
+        hasBots: widget.bots.isNotEmpty,
+      );
       widget.onFinished?.call();
       if (GameStore.hapticsEnabled) HapticFeedback.heavyImpact();
+
+      if (mounted) {
+        if (earned > 0) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('+$earned ${S.t('coins_added')}')),
+          );
+        } else if (!_isOnline && widget.bots.isEmpty) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(S.t('no_coins_local'))),
+          );
+        }
+      }
     }
+  }
+
+  void _resetLocalMatch() {
+    _rewardHandled = false;
+    _lastTrackedSixId = 0;
+    _lastTrackedCaptureId = 0;
+    engine.resetGame();
   }
 
   @override
@@ -484,10 +547,7 @@ class _GameScreenState extends State<GameScreen> {
                             ),
                             const Spacer(),
                             if (!_isOnline) ...[
-                              _iconBtn(Icons.refresh_rounded, () {
-                                _rewardHandled = false;
-                                engine.resetGame();
-                              }),
+                              _iconBtn(Icons.refresh_rounded, _resetLocalMatch),
                               const SizedBox(width: 8),
                             ],
                             _iconBtn(Icons.arrow_back_rounded, () {
@@ -504,10 +564,7 @@ class _GameScreenState extends State<GameScreen> {
                   if (engine.winnerLabel != null)
                     WinnerCelebrationOverlay(
                       winnerText: engine.winnerLabel!,
-                      onPlayAgain: () {
-                        _rewardHandled = false;
-                        engine.resetGame();
-                      },
+                      onPlayAgain: _resetLocalMatch,
                       onHome: () {
                         widget.onFinished?.call();
                         Navigator.pop(context);
@@ -624,3 +681,4 @@ class _GameScreenState extends State<GameScreen> {
     );
   }
 }
+                      
