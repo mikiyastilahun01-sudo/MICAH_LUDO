@@ -3,6 +3,24 @@ import 'dart:math';
 import 'package:http/http.dart' as http;
 import '../data/game_store.dart';
 import '../engine/ludo_engine.dart';
+import 'auth_service.dart';
+
+class OnlineSyncException implements Exception {
+  final int? statusCode;
+  final String code;
+  final String message;
+
+  OnlineSyncException({
+    this.statusCode,
+    required this.code,
+    required this.message,
+  });
+
+  bool get isAuthOrRuleRejection => statusCode == 401 || statusCode == 403;
+
+  @override
+  String toString() => 'OnlineSyncException($code, HTTP $statusCode): $message';
+}
 
 class OnlinePlayerInfo {
   final String id;
@@ -15,6 +33,7 @@ class OnlinePlayerInfo {
 class OnlineRoom {
   final String code;
   final String hostId;
+  final String activeTurnUid;
   final RuleVariant variant;
   final String status; // 'waiting' | 'playing' | 'finished'
   final int stateVersion;
@@ -24,6 +43,7 @@ class OnlineRoom {
   OnlineRoom({
     required this.code,
     required this.hostId,
+    required this.activeTurnUid,
     required this.variant,
     required this.status,
     required this.stateVersion,
@@ -38,6 +58,10 @@ class OnlineRoom {
 
   Map<PlayerColor, String> get nameMap => {
         for (final entry in players.entries) entry.key: entry.value.name,
+      };
+
+  Map<PlayerColor, String> get uidMap => {
+        for (final entry in players.entries) entry.key: entry.value.id,
       };
 
   static PlayerColor _parseColor(String name) =>
@@ -56,9 +80,11 @@ class OnlineRoom {
       );
     }
 
+    final host = (j['hostId'] ?? '').toString();
     return OnlineRoom(
       code: (j['code'] ?? '').toString(),
-      hostId: (j['hostId'] ?? '').toString(),
+      hostId: host,
+      activeTurnUid: (j['activeTurnUid'] ?? host).toString(),
       variant: j['variant'] == 'quick' ? RuleVariant.quick : RuleVariant.classic,
       status: (j['status'] ?? 'waiting').toString(),
       stateVersion: (j['stateVersion'] as num?)?.toInt() ?? 0,
@@ -78,23 +104,40 @@ class OnlineService {
 
   static String get _baseUrl => GameStore.onlineDbUrl.trim().replaceAll(RegExp(r'/+$'), '');
 
-  static Uri _roomUri(String code, [String subPath = '']) {
+  static Uri _roomUri(String code, {String subPath = '', String? idToken}) {
     final extra = subPath.isEmpty ? '' : '/$subPath';
-    return Uri.parse('$_baseUrl/micah_ludo_rooms/$code$extra.json');
+    final base = Uri.parse('$_baseUrl/micah_ludo_rooms/$code$extra.json');
+    if (idToken == null || idToken.isEmpty) return base;
+    return base.replace(queryParameters: {'auth': idToken});
+  }
+
+  static void _ensureOk(http.Response res, String action) {
+    if (res.statusCode >= 200 && res.statusCode < 300) return;
+    final code = (res.statusCode == 401 || res.statusCode == 403)
+        ? 'UNAUTHORIZED'
+        : 'HTTP_${res.statusCode}';
+    throw OnlineSyncException(
+      statusCode: res.statusCode,
+      code: code,
+      message: '$action failed with HTTP ${res.statusCode}: ${res.body}',
+    );
   }
 
   static Future<OnlineRoom> createRoom({required RuleVariant variant}) async {
+    final token = await AuthService.getValidIdToken();
+    final uid = GameStore.effectiveUserId;
     final code = (100000 + Random().nextInt(900000)).toString();
     final payload = {
       'code': code,
-      'hostId': GameStore.localClientId,
+      'hostId': uid,
+      'activeTurnUid': uid,
       'variant': variant.name,
       'status': 'waiting',
       'stateVersion': 0,
       'createdAt': DateTime.now().millisecondsSinceEpoch,
       'players': {
         PlayerColor.blue.name: {
-          'id': GameStore.localClientId,
+          'id': uid,
           'name': GameStore.playerName,
         },
       },
@@ -102,23 +145,23 @@ class OnlineService {
 
     final res = await http
         .put(
-          _roomUri(code),
+          _roomUri(code, idToken: token),
           headers: {'Content-Type': 'application/json'},
           body: jsonEncode(payload),
         )
         .timeout(const Duration(seconds: 10));
 
-    if (res.statusCode < 200 || res.statusCode >= 300) {
-      throw Exception('HTTP ${res.statusCode}');
-    }
+    _ensureOk(res, 'createRoom');
     return OnlineRoom.fromJson(payload);
   }
 
   static Future<OnlineRoom?> fetchRoom(String code) async {
-    final res = await http.get(_roomUri(code)).timeout(const Duration(seconds: 8));
-    if (res.statusCode < 200 || res.statusCode >= 300) {
-      throw Exception('HTTP ${res.statusCode}');
-    }
+    final token = await AuthService.getValidIdToken();
+    final res = await http
+        .get(_roomUri(code, idToken: token))
+        .timeout(const Duration(seconds: 8));
+
+    _ensureOk(res, 'fetchRoom');
     if (res.body.trim() == 'null' || res.body.trim().isEmpty) return null;
     final decoded = jsonDecode(res.body);
     if (decoded is! Map) return null;
@@ -126,14 +169,15 @@ class OnlineService {
   }
 
   static Future<({OnlineRoom room, PlayerColor assignedColor})> joinRoom(String code) async {
+    final token = await AuthService.getValidIdToken();
+    final uid = GameStore.effectiveUserId;
     final room = await fetchRoom(code);
     if (room == null || room.status != 'waiting') {
       throw StateError('NOT_FOUND');
     }
 
-    // ቀድሞ የገባ ከሆነ ያንኑ ቀለም መልስ
     for (final entry in room.players.entries) {
-      if (entry.value.id == GameStore.localClientId) {
+      if (entry.value.id == uid) {
         return (room: room, assignedColor: entry.key);
       }
     }
@@ -149,53 +193,72 @@ class OnlineService {
 
     final res = await http
         .put(
-          _roomUri(code, 'players/${freeColor.name}'),
+          _roomUri(code, subPath: 'players/${freeColor.name}', idToken: token),
           headers: {'Content-Type': 'application/json'},
           body: jsonEncode({
-            'id': GameStore.localClientId,
+            'id': uid,
             'name': GameStore.playerName,
           }),
         )
         .timeout(const Duration(seconds: 8));
 
-    if (res.statusCode < 200 || res.statusCode >= 300) {
-      throw Exception('HTTP ${res.statusCode}');
-    }
+    _ensureOk(res, 'joinRoom');
 
     final updated = await fetchRoom(code);
     if (updated == null) throw StateError('NOT_FOUND');
     return (room: updated, assignedColor: freeColor);
   }
 
-  static Future<void> startRoom(String code) async {
+  static Future<void> startRoom(String code, {String? firstTurnUid}) async {
+    final token = await AuthService.getValidIdToken();
+    final body = <String, dynamic>{
+      'status': 'playing',
+      if (firstTurnUid != null && firstTurnUid.isNotEmpty) 'activeTurnUid': firstTurnUid,
+    };
+
     final res = await http
         .patch(
-          _roomUri(code),
+          _roomUri(code, idToken: token),
           headers: {'Content-Type': 'application/json'},
-          body: jsonEncode({'status': 'playing'}),
+          body: jsonEncode(body),
         )
         .timeout(const Duration(seconds: 8));
-    if (res.statusCode < 200 || res.statusCode >= 300) {
-      throw Exception('HTTP ${res.statusCode}');
-    }
+
+    _ensureOk(res, 'startRoom');
   }
 
-  static Future<void> pushGameState({
+  static Future<int> pushGameState({
     required String code,
     required int version,
+    int? expectedVersion,
+    String? activeTurnUid,
     required Map<String, dynamic> gameState,
     bool finished = false,
   }) async {
-    await http
+    if (expectedVersion != null && version != expectedVersion + 1) {
+      throw OnlineSyncException(
+        code: 'VERSION_MISMATCH',
+        message: 'Expected version ${expectedVersion + 1}, got $version.',
+      );
+    }
+
+    final token = await AuthService.getValidIdToken();
+    final payload = <String, dynamic>{
+      'stateVersion': version,
+      'status': finished ? 'finished' : 'playing',
+      'gameState': gameState,
+      if (activeTurnUid != null && activeTurnUid.isNotEmpty) 'activeTurnUid': activeTurnUid,
+    };
+
+    final res = await http
         .patch(
-          _roomUri(code),
+          _roomUri(code, idToken: token),
           headers: {'Content-Type': 'application/json'},
-          body: jsonEncode({
-            'stateVersion': version,
-            'status': finished ? 'finished' : 'playing',
-            'gameState': gameState,
-          }),
+          body: jsonEncode(payload),
         )
         .timeout(const Duration(seconds: 8));
+
+    _ensureOk(res, 'pushGameState');
+    return version;
   }
 }
