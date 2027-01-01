@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'data/game_store.dart';
 import 'theme/micah_theme.dart';
-import 'ui/screens/home_screen.dart';
+import 'ui/screens/intro_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -39,7 +39,7 @@ class MicahLudoApp extends StatelessWidget {
             displayColor: MicahColors.iceWhite,
           ),
         ),
-        home: const HomeScreen(),
+        home: const IntroScreen(),
       ),
     );
   }
