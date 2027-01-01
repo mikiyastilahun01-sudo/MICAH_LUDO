@@ -1,7 +1,9 @@
 import 'dart:math';
 import 'package:flutter/material.dart';
+import '../../data/game_store.dart';
 import '../../l10n/app_strings.dart';
 import '../../theme/micah_theme.dart';
+import '../../theme/shop_catalog.dart';
 
 class _Vec3 {
   final double x;
@@ -18,7 +20,7 @@ class _CubeFace {
   const _CubeFace(this.number, this.normal, this.u, this.v);
 }
 
-/// 1. እውነተኛ ባለ 6-ገጽ 3D Cube ዳይስ (60 FPS Custom 3D Projection)
+/// 1. ባለ 6-ገጽ 3D Cube ዳይስ (ከShop 3D Dice Skins ጋር የተገናኘ)
 class AnimatedRollingDice extends StatefulWidget {
   final int value;
   final bool isTurn;
@@ -142,6 +144,8 @@ class _AnimatedRollingDiceState extends State<AnimatedRollingDice>
 
   @override
   Widget build(BuildContext context) {
+    final skin = ShopCatalog.diceSkinById(GameStore.selectedDiceSkin);
+
     return RepaintBoundary(
       child: GestureDetector(
         onTap: widget.canRoll ? widget.onTap : null,
@@ -191,6 +195,7 @@ class _AnimatedRollingDiceState extends State<AnimatedRollingDice>
                   rz: rz,
                   lift: lift,
                   isTurn: widget.isTurn,
+                  skin: skin,
                 ),
               );
             },
@@ -207,6 +212,7 @@ class _Cube3DDicePainter extends CustomPainter {
   final double rz;
   final double lift;
   final bool isTurn;
+  final DiceSkinSpec skin;
 
   _Cube3DDicePainter({
     required this.rx,
@@ -214,6 +220,7 @@ class _Cube3DDicePainter extends CustomPainter {
     required this.rz,
     required this.lift,
     required this.isTurn,
+    required this.skin,
   });
 
   static const List<_CubeFace> _faces = [
@@ -289,7 +296,6 @@ class _Cube3DDicePainter extends CustomPainter {
     final w = size.width;
     final h = size.height;
 
-    // 1. Dynamic Ground Shadow (ዳይሱ ሲዘል ጥላው መሬት ላይ ይቀራል)
     final shadowW = w * (0.62 - lift * 0.14);
     final shadowH = h * (0.20 - lift * 0.05);
     final shadowAlpha = (120 - lift * 45).toInt().clamp(35, 130);
@@ -305,7 +311,6 @@ class _Cube3DDicePainter extends CustomPainter {
     final center = Offset(w * 0.50, h * 0.48 - lift * 4.5);
     final unit = w * (0.265 + lift * 0.02);
 
-    // 2. Visible Faces Sorting (Painter's Algorithm)
     final visible = <({_CubeFace face, _Vec3 n, _Vec3 u, _Vec3 v})>[];
     for (final f in _faces) {
       final n = _toView(f.normal);
@@ -320,16 +325,19 @@ class _Cube3DDicePainter extends CustomPainter {
     }
     visible.sort((a, b) => a.n.z.compareTo(b.n.z));
 
-    final baseLight = isTurn ? const Color(0xFFFFFFFF) : const Color(0xFF4B5E78);
-    final baseShadow = isTurn ? const Color(0xFFB5C7DF) : const Color(0xFF1F2D44);
-    final borderCol = isTurn ? const Color(0xFF7B93B2) : const Color(0xFF0F172A);
+    final baseLight = isTurn
+        ? skin.bodyLight
+        : Color.lerp(skin.bodyLight, const Color(0xFF334155), 0.65)!;
+    final baseShadow = isTurn
+        ? skin.bodyShadow
+        : Color.lerp(skin.bodyShadow, const Color(0xFF141E30), 0.72)!;
+    final borderCol = isTurn ? skin.borderColor : const Color(0xFF0F172A);
 
     for (final item in visible) {
       final n = item.n;
       final u = item.u;
       final v = item.v;
 
-      // 4 Corners of the 3D Face
       Offset corner(double su, double sv) => _project(
             _Vec3(
               n.x + u.x * su + v.x * sv,
@@ -352,7 +360,6 @@ class _Cube3DDicePainter extends CustomPainter {
         ..lineTo(p3.dx, p3.dy)
         ..close();
 
-      // Directional 3D Lighting
       final lightDot = (n.x * -0.35 + n.y * -0.52 + n.z * 0.78).clamp(0.0, 1.0);
       final faceColor = Color.lerp(baseShadow, baseLight, 0.25 + 0.75 * lightDot)!;
 
@@ -366,10 +373,9 @@ class _Cube3DDicePainter extends CustomPainter {
           ..strokeJoin = StrokeJoin.round,
       );
 
-      // 3D Foreshortened Pips (Dots)
       final pipColor = isTurn
-          ? (item.face.number == 6 ? MicahColors.ludoRed : MicahColors.midnightNavy)
-          : MicahColors.deepNavy;
+          ? (item.face.number == 6 ? skin.sixPipColor : skin.pipColor)
+          : Color.lerp(skin.pipColor, const Color(0xFF0B1324), 0.6)!;
       final pipPaint = Paint()..color = pipColor;
 
       const pipR = 0.165;
@@ -406,10 +412,114 @@ class _Cube3DDicePainter extends CustomPainter {
       old.ry != ry ||
       old.rz != rz ||
       old.lift != lift ||
-      old.isTurn != isTurn;
+      old.isTurn != isTurn ||
+      old.skin.id != skin.id;
 }
 
-/// 2. 6 ሲወጣ የሚታይ Bonus Animation Badge (Positioned.fill — ቦርዱን አያነቃንቅም)
+/// 2. Online-Only 15s Neon Turn Timer Ring (በተጫዋቹ Avatar ዙሪያ የሚዞር)
+class OnlineTurnTimerRing extends StatelessWidget {
+  final int remainingSeconds;
+  final int maxSeconds;
+  final Widget child;
+
+  const OnlineTurnTimerRing({
+    super.key,
+    required this.remainingSeconds,
+    this.maxSeconds = 15,
+    required this.child,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final ratio = (remainingSeconds / maxSeconds).clamp(0.0, 1.0);
+    final urgent = remainingSeconds <= 5;
+    final ringColor = urgent ? MicahColors.ludoRed : MicahColors.neonLime;
+
+    return Stack(
+      clipBehavior: Clip.none,
+      alignment: Alignment.center,
+      children: [
+        CustomPaint(
+          painter: _RoundedTimerRingPainter(
+            progress: ratio,
+            color: ringColor,
+            trackColor: MicahColors.midnightNavy,
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(3.5),
+            child: child,
+          ),
+        ),
+        Positioned(
+          top: -7,
+          right: -6,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+            decoration: BoxDecoration(
+              color: urgent ? MicahColors.ludoRed : MicahColors.midnightNavy,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: ringColor, width: 1.2),
+            ),
+            child: Text(
+              '${remainingSeconds}s',
+              style: TextStyle(
+                color: urgent ? Colors.white : ringColor,
+                fontSize: 9,
+                fontWeight: FontWeight.w900,
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _RoundedTimerRingPainter extends CustomPainter {
+  final double progress;
+  final Color color;
+  final Color trackColor;
+
+  _RoundedTimerRingPainter({
+    required this.progress,
+    required this.color,
+    required this.trackColor,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final rrect = RRect.fromRectAndRadius(rect.deflate(1.5), const Radius.circular(15));
+    final path = Path()..addRRect(rrect);
+
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = trackColor
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3.0,
+    );
+
+    if (progress <= 0) return;
+
+    final activePaint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3.0
+      ..strokeCap = StrokeCap.round;
+
+    for (final metric in path.computeMetrics()) {
+      final extract = metric.extractPath(0, metric.length * progress);
+      canvas.drawPath(extract, activePaint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _RoundedTimerRingPainter old) =>
+      old.progress != progress || old.color != color;
+}
+
+/// 3. 6 ሲወጣ የሚታይ Bonus Animation Badge
 class SixBonusOverlay extends StatelessWidget {
   final int eventId;
   final Color accent;
@@ -486,7 +596,7 @@ class SixBonusOverlay extends StatelessWidget {
   }
 }
 
-/// 3. ድል ሲገኝ የሚታይ Confetti + Trophy Winner Celebration
+/// 4. ድል ሲገኝ የሚታይ Confetti + Trophy Winner Celebration
 class WinnerCelebrationOverlay extends StatefulWidget {
   final String winnerText;
   final VoidCallback onPlayAgain;
