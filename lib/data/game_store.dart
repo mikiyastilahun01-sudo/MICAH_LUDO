@@ -81,12 +81,13 @@ class GameStore {
 
   static const String defaultOnlineDbUrl = 'https://micah-ludo-default-rtdb.firebaseio.com';
   // ከFirebase Project Settings -> General -> Web API Key ካገኘህ እዚህ በቋሚነት ማስገባት ትችላለህ
-  static const String defaultFirebaseWebApiKey = '';
+  static const String defaultFirebaseWebApiKey = 'AIzaSyA8jnYzjYlU3tNm6aeSDYiP70lVLTW2rZ0';
+
 
   static AppLang lang = AppLang.en;
 
   // Player Profile
-  static String playerName = 'Mickyas T';
+  static String playerName = 'Player Name 1';
   static String flagEmoji = '🇪🇹';
   static int level = 2;
   static int xp = 40;
