@@ -79,10 +79,10 @@ class GameStore {
   static final ValueNotifier<int> notifier = ValueNotifier<int>(0);
   static SharedPreferences? _prefs;
 
-  // ቋሚ የMICAH LUDO Firebase Realtime Database ሰርቨር
   static const String defaultOnlineDbUrl = 'https://micah-ludo-default-rtdb.firebaseio.com';
+  // ከFirebase Project Settings -> General -> Web API Key ካገኘህ እዚህ በቋሚነት ማስገባት ትችላለህ
+  static const String defaultFirebaseWebApiKey = '';
 
-  // ቋንቋ (English ዋናው፣ አማርኛ ሁለተኛው)
   static AppLang lang = AppLang.en;
 
   // Player Profile
@@ -102,7 +102,14 @@ class GameStore {
   static bool musicEnabled = true;
 
   static String onlineDbUrl = defaultOnlineDbUrl;
+  static String firebaseWebApiKey = defaultFirebaseWebApiKey;
   static String localClientId = '';
+
+  // Firebase Auth Session
+  static String authUid = '';
+  static String authIdToken = '';
+  static String authRefreshToken = '';
+  static int authExpiresAtMs = 0;
 
   static SavedMatchSnapshot? _savedMatch;
 
@@ -128,6 +135,9 @@ class GameStore {
   static bool get hasSavedMatch => _savedMatch != null;
   static bool get isOnlineConfigured =>
       onlineDbUrl.trim().toLowerCase().startsWith('https://');
+  static bool get hasFirebaseAuthConfig => firebaseWebApiKey.trim().isNotEmpty;
+  static bool get isAuthenticated => authUid.isNotEmpty && authIdToken.isNotEmpty;
+  static String get effectiveUserId => authUid.isNotEmpty ? authUid : localClientId;
   static double get xpRatio => (xp.clamp(0, 100)) / 100.0;
 
   static String _todayKey() {
@@ -154,6 +164,14 @@ class GameStore {
 
     final savedUrl = (p.getString('onlineDbUrl') ?? '').trim();
     onlineDbUrl = savedUrl.isEmpty ? defaultOnlineDbUrl : savedUrl;
+
+    final savedApiKey = (p.getString('firebaseWebApiKey') ?? '').trim();
+    firebaseWebApiKey = savedApiKey.isEmpty ? defaultFirebaseWebApiKey : savedApiKey;
+
+    authUid = p.getString('authUid') ?? '';
+    authIdToken = p.getString('authIdToken') ?? '';
+    authRefreshToken = p.getString('authRefreshToken') ?? '';
+    authExpiresAtMs = p.getInt('authExpiresAtMs') ?? 0;
 
     final aiName = p.getString('selectedAi');
     _selectedAi = AiDifficulty.values.firstWhere(
@@ -196,11 +214,39 @@ class GameStore {
     await p.setBool('musicEnabled', musicEnabled);
     await p.setString('selectedAi', _selectedAi.name);
     await p.setString('onlineDbUrl', onlineDbUrl.trim());
+    await p.setString('firebaseWebApiKey', firebaseWebApiKey.trim());
+    await p.setString('authUid', authUid);
+    await p.setString('authIdToken', authIdToken);
+    await p.setString('authRefreshToken', authRefreshToken);
+    await p.setInt('authExpiresAtMs', authExpiresAtMs);
     if (_savedMatch != null) {
       await p.setString('savedMatch', jsonEncode(_savedMatch!.toJson()));
     } else {
       await p.remove('savedMatch');
     }
+  }
+
+  static Future<void> setAuthSession({
+    required String uid,
+    required String idToken,
+    required String refreshToken,
+    required int expiresAtMs,
+  }) async {
+    authUid = uid;
+    authIdToken = idToken;
+    authRefreshToken = refreshToken;
+    authExpiresAtMs = expiresAtMs;
+    await save();
+    notifier.value++;
+  }
+
+  static Future<void> clearAuthSession() async {
+    authUid = '';
+    authIdToken = '';
+    authRefreshToken = '';
+    authExpiresAtMs = 0;
+    await save();
+    notifier.value++;
   }
 
   static void notify() {
@@ -222,6 +268,17 @@ class GameStore {
   static void setOnlineDbUrl(String url) {
     final cleaned = url.trim().replaceAll(RegExp(r'/+$'), '');
     onlineDbUrl = cleaned.isEmpty ? defaultOnlineDbUrl : cleaned;
+    notify();
+  }
+
+  static void setFirebaseWebApiKey(String key) {
+    firebaseWebApiKey = key.trim();
+    if (firebaseWebApiKey.isEmpty) {
+      authUid = '';
+      authIdToken = '';
+      authRefreshToken = '';
+      authExpiresAtMs = 0;
+    }
     notify();
   }
 
