@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import '../../audio/sound_manager.dart';
 import '../../data/game_store.dart';
 import '../../engine/ludo_engine.dart';
 import '../../l10n/app_strings.dart';
 import '../../theme/micah_theme.dart';
 import '../widgets/online_dialogs.dart';
+import '../widgets/pro_dialogs.dart';
 import '../widgets/setup_dialogs.dart';
+import 'onboarding_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -22,94 +23,131 @@ class _HomeScreenState extends State<HomeScreen> {
     SoundManager.instance.syncMusic();
   }
 
-  void _refresh() => GameStore.notify();
-
-  void _openMode(GameMode mode) {
-    if (GameStore.hapticsEnabled) HapticFeedback.selectionClick();
-    showChooseGameModeDialog(context, baseMode: mode, onStateChanged: _refresh);
+  String _fmtNum(int n) {
+    final s = n.toString();
+    final buf = StringBuffer();
+    for (int i = 0; i < s.length; i++) {
+      if (i > 0 && (s.length - i) % 3 == 0) buf.write(',');
+      buf.write(s[i]);
+    }
+    return buf.toString();
   }
 
-  void _showPlayWithFriendsDialog() {
-    if (GameStore.hapticsEnabled) HapticFeedback.selectionClick();
-    showOnlineMultiplayerDialog(context, onStateChanged: _refresh);
-  }
-
-  void _editProfileDialog() {
-    final nameCtrl = TextEditingController(text: GameStore.playerName);
-    String pickedFlag = GameStore.flagEmoji;
-    const flags = ['🇪🇹', '🇰🇪', '🇺🇸', '🇬🇧', '🇦🇪', '🇩🇪'];
-
+  void _openSettings() {
     showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModal) => AlertDialog(
+        builder: (ctx, setDlg) => AlertDialog(
           backgroundColor: MicahColors.cardBg,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
+            borderRadius: BorderRadius.circular(22),
             side: BorderSide(color: MicahColors.cyanHairline),
           ),
-          title: Text(
-            S.t('edit_profile'),
-            style: const TextStyle(color: MicahColors.iceWhite, fontWeight: FontWeight.w800),
+          title: Row(
+            children: [
+              const Icon(Icons.tune_rounded, color: MicahColors.electricCyan),
+              const SizedBox(width: 8),
+              Text(
+                S.t('settings'),
+                style: const TextStyle(color: MicahColors.iceWhite, fontWeight: FontWeight.w800),
+              ),
+            ],
           ),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              TextField(
-                controller: nameCtrl,
-                style: const TextStyle(color: MicahColors.iceWhite, fontWeight: FontWeight.w600),
-                decoration: InputDecoration(
-                  labelText: S.t('player_name'),
-                  labelStyle: const TextStyle(color: MicahColors.steelGray),
-                  filled: true,
-                  fillColor: MicahColors.midnightNavy,
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+              // Language Selector
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: MicahColors.midnightNavy,
+                  borderRadius: BorderRadius.circular(14),
                 ),
-              ),
-              const SizedBox(height: 14),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final f in flags)
-                    GestureDetector(
-                      onTap: () => setModal(() => pickedFlag = f),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-                        decoration: BoxDecoration(
-                          color: pickedFlag == f ? MicahColors.electricBlue.withAlpha(70) : MicahColors.midnightNavy,
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(
-                            color: pickedFlag == f ? MicahColors.neonLime : MicahColors.subtleBorder,
-                            width: 1.4,
-                          ),
-                        ),
-                        child: Text(f, style: const TextStyle(fontSize: 20)),
+                child: Row(
+                  children: [
+                    const Icon(Icons.translate_rounded, color: MicahColors.electricCyan, size: 20),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        S.t('language'),
+                        style: const TextStyle(color: MicahColors.iceWhite, fontWeight: FontWeight.w700),
                       ),
                     ),
-                ],
+                    _langPill('EN', GameStore.lang == AppLang.en, () {
+                      GameStore.setLanguage(AppLang.en);
+                      setDlg(() {});
+                      setState(() {});
+                    }),
+                    const SizedBox(width: 6),
+                    _langPill('አማ', GameStore.lang == AppLang.am, () {
+                      GameStore.setLanguage(AppLang.am);
+                      setDlg(() {});
+                      setState(() {});
+                    }),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 8),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                activeThumbColor: MicahColors.neonLime,
+                title: Text(
+                  S.t('vibration'),
+                  style: const TextStyle(color: MicahColors.iceWhite, fontWeight: FontWeight.w700, fontSize: 13.5),
+                ),
+                subtitle: Text(
+                  S.t('vibration_sub'),
+                  style: const TextStyle(color: MicahColors.steelGray, fontSize: 11),
+                ),
+                value: GameStore.hapticsEnabled,
+                onChanged: (v) {
+                  GameStore.setHaptics(v);
+                  setDlg(() {});
+                },
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                activeThumbColor: MicahColors.neonLime,
+                title: Text(
+                  S.t('sound_effects'),
+                  style: const TextStyle(color: MicahColors.iceWhite, fontWeight: FontWeight.w700, fontSize: 13.5),
+                ),
+                subtitle: Text(
+                  S.t('sound_effects_sub'),
+                  style: const TextStyle(color: MicahColors.steelGray, fontSize: 11),
+                ),
+                value: GameStore.sfxEnabled,
+                onChanged: (v) {
+                  GameStore.sfxEnabled = v;
+                  GameStore.notify();
+                  setDlg(() {});
+                },
+              ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                activeThumbColor: MicahColors.neonLime,
+                title: Text(
+                  S.t('bg_music'),
+                  style: const TextStyle(color: MicahColors.iceWhite, fontWeight: FontWeight.w700, fontSize: 13.5),
+                ),
+                subtitle: Text(
+                  S.t('bg_music_sub'),
+                  style: const TextStyle(color: MicahColors.steelGray, fontSize: 11),
+                ),
+                value: GameStore.musicEnabled,
+                onChanged: (v) {
+                  GameStore.musicEnabled = v;
+                  GameStore.notify();
+                  SoundManager.instance.syncMusic();
+                  setDlg(() {});
+                },
               ),
             ],
           ),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(ctx),
-              child: Text(S.t('cancel'), style: const TextStyle(color: MicahColors.steelGray)),
-            ),
-            FilledButton(
-              style: FilledButton.styleFrom(
-                backgroundColor: MicahColors.neonLime,
-                foregroundColor: MicahColors.midnightNavy,
-              ),
-              onPressed: () {
-                if (nameCtrl.text.trim().isNotEmpty) {
-                  GameStore.playerName = nameCtrl.text.trim();
-                }
-                GameStore.flagEmoji = pickedFlag;
-                GameStore.notify();
-                Navigator.pop(ctx);
-              },
-              child: Text(S.t('save'), style: const TextStyle(fontWeight: FontWeight.w800)),
+              child: Text(S.t('close'), style: const TextStyle(color: MicahColors.electricCyan)),
             ),
           ],
         ),
@@ -117,507 +155,400 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  void _showSettingsDialog() {
-    showDialog(
-      context: context,
-      builder: (_) => StatefulBuilder(
-        builder: (ctx, setModal) => AlertDialog(
-          backgroundColor: MicahColors.cardBg,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
-            side: BorderSide(color: MicahColors.cyanHairline),
-          ),
-          title: Text(
-            S.t('settings'),
-            style: const TextStyle(color: MicahColors.iceWhite, fontWeight: FontWeight.w800),
-          ),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  S.t('language'),
-                  style: const TextStyle(color: MicahColors.steelGray, fontSize: 12, fontWeight: FontWeight.w700),
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _langChip('English', GameStore.lang == AppLang.en, () {
-                        GameStore.setLanguage(AppLang.en);
-                        setModal(() {});
-                      }),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: _langChip('አማርኛ', GameStore.lang == AppLang.am, () {
-                        GameStore.setLanguage(AppLang.am);
-                        setModal(() {});
-                      }),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(
-                    S.t('vibration'),
-                    style: const TextStyle(color: MicahColors.iceWhite, fontSize: 14, fontWeight: FontWeight.w600),
-                  ),
-                  subtitle: Text(
-                    S.t('vibration_sub'),
-                    style: const TextStyle(color: MicahColors.steelGray, fontSize: 11.5),
-                  ),
-                  activeColor: MicahColors.neonLime,
-                  value: GameStore.hapticsEnabled,
-                  onChanged: (v) {
-                    GameStore.setHaptics(v);
-                    setModal(() {});
-                  },
-                ),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(
-                    S.t('sound_effects'),
-                    style: const TextStyle(color: MicahColors.iceWhite, fontSize: 14, fontWeight: FontWeight.w600),
-                  ),
-                  subtitle: Text(
-                    S.t('sound_effects_sub'),
-                    style: const TextStyle(color: MicahColors.steelGray, fontSize: 11.5),
-                  ),
-                  activeColor: MicahColors.neonLime,
-                  value: GameStore.sfxEnabled,
-                  onChanged: (v) {
-                    GameStore.sfxEnabled = v;
-                    GameStore.notify();
-                    setModal(() {});
-                  },
-                ),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(
-                    S.t('bg_music'),
-                    style: const TextStyle(color: MicahColors.iceWhite, fontSize: 14, fontWeight: FontWeight.w600),
-                  ),
-                  subtitle: Text(
-                    S.t('bg_music_sub'),
-                    style: const TextStyle(color: MicahColors.steelGray, fontSize: 11.5),
-                  ),
-                  activeColor: MicahColors.neonLime,
-                  value: GameStore.musicEnabled,
-                  onChanged: (v) {
-                    GameStore.musicEnabled = v;
-                    SoundManager.instance.syncMusic();
-                    GameStore.notify();
-                    setModal(() {});
-                  },
-                ),
-                const Divider(height: 20, color: Colors.white12),
-                Center(
-                  child: Text(
-                    'MICAH LUDO v1.0.0\n${S.t('dev_credit')}',
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(color: MicahColors.steelGray, fontSize: 11, height: 1.4),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: Text(
-                S.t('close'),
-                style: const TextStyle(color: MicahColors.electricCyan, fontWeight: FontWeight.w700),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _langChip(String label, bool active, VoidCallback onTap) {
+  Widget _langPill(String label, bool active, VoidCallback onTap) {
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(10),
       child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 10),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
         decoration: BoxDecoration(
-          color: active ? MicahColors.electricBlue.withAlpha(75) : MicahColors.midnightNavy,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: active ? MicahColors.electricCyan : MicahColors.subtleBorder,
-            width: 1.3,
-          ),
+          color: active ? MicahColors.electricBlue : MicahColors.cardBg,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: active ? MicahColors.electricCyan : MicahColors.subtleBorder),
         ),
-        child: Center(
-          child: Text(
-            label,
-            style: TextStyle(
-              color: active ? MicahColors.iceWhite : MicahColors.steelGray,
-              fontWeight: FontWeight.w700,
-              fontSize: 13,
-            ),
+        child: Text(
+          label,
+          style: TextStyle(
+            color: active ? Colors.white : MicahColors.steelGray,
+            fontWeight: FontWeight.w800,
+            fontSize: 11.5,
           ),
         ),
       ),
     );
   }
 
-  void _claimBonus(int amount, {bool daily = false}) {
-    if (daily && GameStore.dailyClaimed) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(S.t('daily_done'))));
-      return;
-    }
-    if (daily) GameStore.dailyClaimed = true;
-    GameStore.coins += amount;
-    GameStore.notify();
-    if (GameStore.hapticsEnabled) HapticFeedback.mediumImpact();
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('+$amount ${S.t('coins_added')}')));
-  }
   @override
   Widget build(BuildContext context) {
     final compact = MicahLayout.isCompact(context);
-    final pad = MicahLayout.hPad(context);
+    final rankKey = GameStore.rankTierKey;
+    final rankCol = rankColorFor(rankKey);
 
     return Scaffold(
       body: Container(
         decoration: const BoxDecoration(gradient: MicahColors.bgGradient),
         child: SafeArea(
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              return SingleChildScrollView(
-                physics: const BouncingScrollPhysics(),
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(minHeight: constraints.maxHeight),
-                  child: IntrinsicHeight(
-                    child: Padding(
-                      padding: EdgeInsets.symmetric(horizontal: pad, vertical: compact ? 8 : 12),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          // 1. ግልጽ Player Profile Card + Settings
-                          _buildProfileHeader(),
-
-                          SizedBox(height: compact ? 12 : 18),
-
-                          // 2. Hero Logo (Responsive Height)
-                          Center(
-                            child: ClipRRect(
-                              borderRadius: BorderRadius.circular(20),
-                              child: Image.asset(
-                                'assets/images/logo.png',
-                                height: compact ? 112 : 138,
-                                fit: BoxFit.contain,
-                                errorBuilder: (_, __, ___) => _logoFallback(),
-                              ),
-                            ),
+          child: SingleChildScrollView(
+            padding: EdgeInsets.fromLTRB(16, compact ? 10 : 14, 16, 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // 1. Pro Profile Header + Economy Bar
+                Row(
+                  children: [
+                    Expanded(
+                      child: InkWell(
+                        onTap: () => showProProfileDialog(
+                          context,
+                          onUpdated: () => setState(() {}),
+                        ),
+                        borderRadius: BorderRadius.circular(16),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                          decoration: MicahColors.surfaceCard(
+                            borderColor: rankCol.withAlpha(140),
+                            radius: 16,
                           ),
-
-                          SizedBox(height: compact ? 14 : 20),
-
-                          // 3. Section Header + Language Switch
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          child: Row(
                             children: [
-                              Text(
-                                S.t('play_modes'),
-                                style: const TextStyle(
-                                  color: MicahColors.steelGray,
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w800,
-                                  letterSpacing: 1.4,
+                              Container(
+                                width: 40,
+                                height: 40,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: rankCol.withAlpha(35),
+                                  border: Border.all(color: rankCol, width: 1.6),
+                                ),
+                                child: Icon(
+                                  proAvatarFor(GameStore.avatarIndex),
+                                  color: MicahColors.iceWhite,
+                                  size: 21,
                                 ),
                               ),
-                              InkWell(
-                                onTap: () => GameStore.setLanguage(
-                                  GameStore.lang == AppLang.en ? AppLang.am : AppLang.en,
-                                ),
-                                borderRadius: BorderRadius.circular(10),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                  decoration: BoxDecoration(
-                                    color: MicahColors.cardElevated,
-                                    borderRadius: BorderRadius.circular(10),
-                                    border: Border.all(color: MicahColors.subtleBorder),
-                                  ),
-                                  child: Text(
-                                    GameStore.lang == AppLang.en ? 'EN  •  አማ' : 'አማ  •  EN',
-                                    style: const TextStyle(
-                                      color: MicahColors.electricCyan,
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w800,
+                              const SizedBox(width: 9),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Flexible(
+                                          child: Text(
+                                            '${GameStore.playerName} ${GameStore.flagEmoji}',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              color: MicahColors.iceWhite,
+                                              fontWeight: FontWeight.w800,
+                                              fontSize: 13.5,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
                                     ),
-                                  ),
+                                    const SizedBox(height: 3),
+                                    Row(
+                                      children: [
+                                        Text(
+                                          '${S.t(rankKey)} • ${S.t('level')} ${GameStore.level}',
+                                          style: TextStyle(
+                                            color: rankCol,
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w900,
+                                          ),
+                                        ),
+                                        if (GameStore.currentWinStreak >= 2) ...[
+                                          const SizedBox(width: 6),
+                                          Text(
+                                            '🔥${GameStore.currentWinStreak}',
+                                            style: const TextStyle(
+                                              color: MicahColors.royalGold,
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.w900,
+                                            ),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  ],
                                 ),
                               ),
                             ],
                           ),
-                          const SizedBox(height: 10),
-
-                          // 4. የተመጣጠኑ የጨዋታ ቁልፎች
-                          _modeButton(
-                            icon: Icons.smart_toy_rounded,
-                            title: S.t('vs_computer'),
-                            subtitle: S.t('vs_computer_sub'),
-                            accent: MicahColors.electricCyan,
-                            isPrimary: true,
-                            onTap: () => _openMode(GameMode.computer),
-                          ),
-                          const SizedBox(height: 10),
-                          _modeButton(
-                            icon: Icons.groups_rounded,
-                            title: S.t('local_multi'),
-                            subtitle: S.t('local_multi_sub'),
-                            accent: MicahColors.electricBlue,
-                            onTap: () => _openMode(GameMode.classic),
-                          ),
-                          const SizedBox(height: 10),
-                          _modeButton(
-                            icon: Icons.shield_rounded,
-                            title: S.t('team_mode'),
-                            subtitle: S.t('team_mode_sub'),
-                            accent: MicahColors.neonLime,
-                            onTap: () => _openMode(GameMode.team),
-                          ),
-                          const SizedBox(height: 10),
-                          _modeButton(
-                            icon: Icons.wifi_tethering_rounded,
-                            title: S.t('play_friends'),
-                            subtitle: S.t('play_friends_sub'),
-                            accent: MicahColors.royalGold,
-                            onTap: _showPlayWithFriendsDialog,
-                          ),
-
-                          const Spacer(),
-                          SizedBox(height: compact ? 12 : 16),
-
-                          // 5. Bottom Utility Row
-                          Row(
-                            children: [
-                              Expanded(
-                                child: _utilityBtn(
-                                  icon: Icons.card_giftcard_rounded,
-                                  label: GameStore.dailyClaimed ? S.t('claimed') : S.t('daily_reward'),
-                                  accent: MicahColors.neonLime,
-                                  showDot: !GameStore.dailyClaimed,
-                                  onTap: () => _claimBonus(1000, daily: true),
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: _utilityBtn(
-                                  icon: Icons.monetization_on_rounded,
-                                  label: S.t('free_coins'),
-                                  accent: MicahColors.royalGold,
-                                  onTap: () => _claimBonus(250),
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: _utilityBtn(
-                                  icon: Icons.menu_book_rounded,
-                                  label: S.t('rules'),
-                                  accent: MicahColors.electricCyan,
-                                  onTap: () => showLudoRulesDialog(context),
-                                ),
-                              ),
-                            ],
-                          ),
-
-                          const SizedBox(height: 12),
-
-                          // 6. Clean Footer
-                          Text(
-                            '${S.t('slogan')}  •  MICAH LUDO',
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              color: MicahColors.steelGray,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                              letterSpacing: 0.6,
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
                     ),
+                    const SizedBox(width: 8),
+                    InkWell(
+                      onTap: _openSettings,
+                      borderRadius: BorderRadius.circular(14),
+                      child: Container(
+                        width: 44,
+                        height: 44,
+                        decoration: MicahColors.surfaceCard(
+                          borderColor: MicahColors.subtleBorder,
+                          radius: 14,
+                        ),
+                        child: const Icon(Icons.settings_rounded, color: MicahColors.electricCyan, size: 22),
+                      ),
+                    ),
+                  ],
+                ),
+
+                const SizedBox(height: 10),
+
+                // Currency Pills Row
+                Row(
+                  children: [
+                    Expanded(
+                      child: _currencyPill(
+                        icon: Icons.monetization_on_rounded,
+                        color: MicahColors.royalGold,
+                        value: _fmtNum(GameStore.coins),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _currencyPill(
+                        icon: Icons.diamond_rounded,
+                        color: MicahColors.electricCyan,
+                        value: _fmtNum(GameStore.diamonds),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _currencyPill(
+                        icon: Icons.emoji_events_rounded,
+                        color: MicahColors.neonLime,
+                        value: '${GameStore.totalWins} ${S.t('wins')}',
+                      ),
+                    ),
+                  ],
+                ),
+
+                SizedBox(height: compact ? 14 : 20),
+
+                // 2. Hero Logo & Title
+                Center(
+                  child: Column(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: MicahColors.cardBg,
+                          borderRadius: BorderRadius.circular(22),
+                          border: Border.all(color: MicahColors.cyanHairline, width: 1.4),
+                          boxShadow: [
+                            BoxShadow(
+                              color: MicahColors.electricCyan.withAlpha(45),
+                              blurRadius: 18,
+                            ),
+                          ],
+                        ),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(14),
+                          child: Image.asset(
+                            'assets/images/logo.png',
+                            width: compact ? 74 : 88,
+                            height: compact ? 74 : 88,
+                            fit: BoxFit.contain,
+                            errorBuilder: (_, __, ___) => Icon(
+                              Icons.workspace_premium_rounded,
+                              color: MicahColors.royalGold,
+                              size: compact ? 52 : 64,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      const Text(
+                        'MICAH LUDO',
+                        style: TextStyle(
+                          color: MicahColors.iceWhite,
+                          fontSize: 22,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 2.5,
+                        ),
+                      ),
+                      Text(
+                        S.t('slogan'),
+                        style: const TextStyle(
+                          color: MicahColors.neonLime,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 1.4,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-              );
-            },
+
+                SizedBox(height: compact ? 14 : 20),
+
+                // 3. Game Modes List
+                Text(
+                  S.t('play_modes'),
+                  style: const TextStyle(
+                    color: MicahColors.steelGray,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 1.4,
+                  ),
+                ),
+                const SizedBox(height: 8),
+
+                _modeCard(
+                  icon: Icons.smart_toy_rounded,
+                  accent: MicahColors.neonLime,
+                  title: S.t('vs_computer'),
+                  subtitle: S.t('vs_computer_sub'),
+                  onTap: () => showChooseGameModeDialog(
+                    context,
+                    baseMode: GameMode.computer,
+                    onStateChanged: () => setState(() {}),
+                  ),
+                ),
+                const SizedBox(height: 9),
+                _modeCard(
+                  icon: Icons.wifi_tethering_rounded,
+                  accent: MicahColors.electricCyan,
+                  title: S.t('play_friends'),
+                  subtitle: S.t('play_friends_sub'),
+                  onTap: () => showOnlineMultiplayerDialog(
+                    context,
+                    onStateChanged: () => setState(() {}),
+                  ),
+                ),
+                const SizedBox(height: 9),
+                _modeCard(
+                  icon: Icons.groups_rounded,
+                  accent: MicahColors.royalGold,
+                  title: S.t('team_mode'),
+                  subtitle: S.t('team_mode_sub'),
+                  onTap: () => showChooseGameModeDialog(
+                    context,
+                    baseMode: GameMode.team,
+                    onStateChanged: () => setState(() {}),
+                  ),
+                ),
+                const SizedBox(height: 9),
+                _modeCard(
+                  icon: Icons.people_outline_rounded,
+                  accent: MicahColors.electricBlue,
+                  title: S.t('local_multi'),
+                  subtitle: S.t('local_multi_sub'),
+                  onTap: () => showChooseGameModeDialog(
+                    context,
+                    baseMode: GameMode.classic,
+                    onStateChanged: () => setState(() {}),
+                  ),
+                ),
+
+                const SizedBox(height: 16),
+
+                // 4. Pro Bottom Actions (Missions & Streak | Themes Shop | Rules)
+                Row(
+                  children: [
+                    Expanded(
+                      child: _quickActionBtn(
+                        icon: Icons.local_fire_department_rounded,
+                        label: S.t('missions_btn'),
+                        color: MicahColors.royalGold,
+                        showDot: GameStore.hasClaimableRewards,
+                        onTap: () => showDailyMissionsDialog(
+                          context,
+                          onUpdated: () => setState(() {}),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _quickActionBtn(
+                        icon: Icons.palette_rounded,
+                        label: S.t('shop_btn'),
+                        color: MicahColors.neonLime,
+                        onTap: () {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text(S.t('shop_coming_soon'))),
+                          );
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _quickActionBtn(
+                        icon: Icons.menu_book_rounded,
+                        label: S.t('rules'),
+                        color: MicahColors.electricCyan,
+                        onTap: () => showLudoRulesDialog(context),
+                      ),
+                    ),
+                  ],
+                ),
+
+                const SizedBox(height: 14),
+                Text(
+                  S.t('dev_credit'),
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: MicahColors.steelGray.withAlpha(155),
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
     );
   }
 
-  Widget _buildProfileHeader() {
-    return Container(
-      padding: const EdgeInsets.all(12),
-      decoration: MicahColors.surfaceCard(borderColor: MicahColors.subtleBorder, radius: 18),
-      child: Row(
-        children: [
-          GestureDetector(
-            onTap: _editProfileDialog,
-            child: Stack(
-              clipBehavior: Clip.none,
-              children: [
-                Container(
-                  width: 46,
-                  height: 46,
-                  decoration: BoxDecoration(
-                    gradient: const LinearGradient(
-                      colors: [MicahColors.electricCyan, MicahColors.electricBlue],
-                    ),
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: const Icon(Icons.person_rounded, color: Colors.white, size: 26),
-                ),
-                Positioned(
-                  right: -4,
-                  bottom: -4,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                    decoration: BoxDecoration(
-                      color: MicahColors.neonLime,
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Text(
-                      '${GameStore.level}',
-                      style: const TextStyle(
-                        color: MicahColors.midnightNavy,
-                        fontSize: 10,
-                        fontWeight: FontWeight.w900,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: GestureDetector(
-              onTap: _editProfileDialog,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Flexible(
-                        child: Text(
-                          GameStore.playerName,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: MicahColors.iceWhite,
-                            fontSize: 14.5,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 5),
-                      Text(GameStore.flagEmoji, style: const TextStyle(fontSize: 14)),
-                    ],
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    '${S.t('level')} ${GameStore.level} • ${S.t('wins')}: ${GameStore.totalWins}',
-                    style: const TextStyle(color: MicahColors.steelGray, fontSize: 11, fontWeight: FontWeight.w600),
-                  ),
-                  const SizedBox(height: 5),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(4),
-                    child: LinearProgressIndicator(
-                      value: GameStore.xpRatio,
-                      minHeight: 4,
-                      backgroundColor: MicahColors.midnightNavy,
-                      valueColor: const AlwaysStoppedAnimation<Color>(MicahColors.neonLime),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(width: 10),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              _statPill(Icons.monetization_on_rounded, _formatCoins(GameStore.coins), MicahColors.royalGold),
-              const SizedBox(height: 5),
-              _statPill(Icons.diamond_rounded, '${GameStore.diamonds}', MicahColors.electricCyan),
-            ],
-          ),
-          const SizedBox(width: 8),
-          InkWell(
-            onTap: _showSettingsDialog,
-            borderRadius: BorderRadius.circular(12),
-            child: Container(
-              width: 40,
-              height: 40,
-              decoration: BoxDecoration(
-                color: MicahColors.cardElevated,
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: MicahColors.subtleBorder),
-              ),
-              child: const Icon(Icons.settings_rounded, color: MicahColors.iceWhite, size: 20),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _statPill(IconData icon, String text, Color color) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: MicahColors.midnightNavy,
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, color: color, size: 13),
-          const SizedBox(width: 4),
-          Text(
-            text,
-            style: const TextStyle(color: MicahColors.iceWhite, fontSize: 11.5, fontWeight: FontWeight.w800),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _modeButton({
+  Widget _currencyPill({
     required IconData icon,
+    required Color color,
+    required String value,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+      decoration: MicahColors.surfaceCard(borderColor: MicahColors.subtleBorder, radius: 13),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(icon, color: color, size: 16),
+          const SizedBox(width: 5),
+          Flexible(
+            child: Text(
+              value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: MicahColors.iceWhite,
+                fontWeight: FontWeight.w900,
+                fontSize: 12,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _modeCard({
+    required IconData icon,
+    required Color accent,
     required String title,
     required String subtitle,
-    required Color accent,
     required VoidCallback onTap,
-    bool isPrimary = false,
   }) {
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(16),
+      borderRadius: BorderRadius.circular(18),
       child: Container(
-        height: 68,
-        padding: const EdgeInsets.symmetric(horizontal: 14),
-        decoration: BoxDecoration(
-          gradient: isPrimary
-              ? LinearGradient(
-                  colors: [MicahColors.electricBlue.withAlpha(85), MicahColors.cardBg],
-                  begin: Alignment.centerLeft,
-                  end: Alignment.centerRight,
-                )
-              : null,
-          color: isPrimary ? null : MicahColors.cardBg,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-            color: isPrimary ? MicahColors.electricCyan.withAlpha(140) : MicahColors.subtleBorder,
-            width: 1.2,
-          ),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+        decoration: MicahColors.surfaceCard(
+          borderColor: accent.withAlpha(115),
+          radius: 18,
         ),
         child: Row(
           children: [
@@ -626,110 +557,92 @@ class _HomeScreenState extends State<HomeScreen> {
               height: 44,
               decoration: BoxDecoration(
                 color: accent.withAlpha(32),
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(13),
+                border: Border.all(color: accent.withAlpha(160)),
               ),
               child: Icon(icon, color: accent, size: 24),
             ),
-            const SizedBox(width: 14),
+            const SizedBox(width: 13),
             Expanded(
               child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
                     title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
                       color: MicahColors.iceWhite,
-                      fontSize: 15.5,
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w900,
+                      fontSize: 15,
                     ),
                   ),
                   const SizedBox(height: 2),
                   Text(
                     subtitle,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: MicahColors.steelGray, fontSize: 12),
+                    style: const TextStyle(color: MicahColors.steelGray, fontSize: 11.5),
                   ),
                 ],
               ),
             ),
-            Icon(Icons.chevron_right_rounded, color: accent, size: 26),
+            Icon(Icons.chevron_right_rounded, color: accent, size: 24),
           ],
         ),
       ),
     );
   }
 
-  Widget _utilityBtn({
+  Widget _quickActionBtn({
     required IconData icon,
     required String label,
-    required Color accent,
-    required VoidCallback onTap,
+    required Color color,
     bool showDot = false,
+    required VoidCallback onTap,
   }) {
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(14),
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          Container(
-            height: 46,
-            decoration: MicahColors.surfaceCard(radius: 14),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.center,
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 6),
+        decoration: MicahColors.surfaceCard(
+          borderColor: showDot ? MicahColors.neonLime : MicahColors.subtleBorder,
+          radius: 14,
+        ),
+        child: Stack(
+          clipBehavior: Clip.none,
+          alignment: Alignment.center,
+          children: [
+            Column(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(icon, color: accent, size: 17),
-                const SizedBox(width: 6),
-                Flexible(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: MicahColors.iceWhite, fontSize: 12, fontWeight: FontWeight.w700),
+                Icon(icon, color: color, size: 21),
+                const SizedBox(height: 4),
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: MicahColors.iceWhite,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 11.5,
                   ),
                 ),
               ],
             ),
-          ),
-          if (showDot)
-            Positioned(
-              right: 8,
-              top: 7,
-              child: Container(
-                width: 7,
-                height: 7,
-                decoration: const BoxDecoration(color: MicahColors.neonLime, shape: BoxShape.circle),
+            if (showDot)
+              Positioned(
+                top: -2,
+                right: 8,
+                child: Container(
+                  width: 9,
+                  height: 9,
+                  decoration: const BoxDecoration(
+                    color: MicahColors.neonLime,
+                    shape: BoxShape.circle,
+                  ),
+                ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
-  }
-
-  Widget _logoFallback() {
-    return Container(
-      height: 115,
-      width: 220,
-      decoration: MicahColors.surfaceCard(borderColor: MicahColors.cyanHairline, radius: 20, softGlow: true),
-      child: const Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(Icons.workspace_premium_rounded, color: MicahColors.royalGold, size: 32),
-          SizedBox(height: 4),
-          Text('MICAH LUDO', style: TextStyle(color: MicahColors.iceWhite, fontWeight: FontWeight.w900, fontSize: 22)),
-        ],
-      ),
-    );
-  }
-
-  String _formatCoins(int n) {
-    if (n >= 1000) {
-      return '${(n / 1000).toStringAsFixed(n % 1000 == 0 ? 0 : 1)}K';
-    }
-    return '$n';
   }
 }
