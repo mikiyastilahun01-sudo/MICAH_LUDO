@@ -18,6 +18,7 @@ class SoundManager {
   Uint8List? _sixWav;
   Uint8List? _homeWav;
   Uint8List? _winWav;
+  Uint8List? _tickWav;
   Uint8List? _bgmWav;
 
   Future<void> _playSfx(Uint8List bytes, {double volume = 0.75}) async {
@@ -42,6 +43,12 @@ class SoundManager {
     if (!GameStore.sfxEnabled) return;
     _stepWav ??= _buildToneWav([520, 680], 0.055, wave: 'sine', decay: 7.0);
     await _playSfx(_stepWav!, volume: 0.55);
+  }
+
+  Future<void> playTick() async {
+    if (!GameStore.sfxEnabled) return;
+    _tickWav ??= _buildToneWav([920, 740], 0.04, wave: 'sine', decay: 10.0);
+    await _playSfx(_tickWav!, volume: 0.45);
   }
 
   Future<void> playCapture() async {
