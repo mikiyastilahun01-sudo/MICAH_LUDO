@@ -32,6 +32,7 @@ class LudoBoardWidget extends StatelessWidget {
               final size = constraints.maxWidth;
               final cell = size / 15;
               final movable = engine.movableTokens.toSet();
+              final blockades = engine.activeBlockades;
 
               final Map<String, List<Token>> grouped = {};
               for (final player in engine.activePlayers) {
@@ -66,7 +67,32 @@ class LudoBoardWidget extends StatelessWidget {
                       ),
                     ),
 
-                    // Keyed Smooth Hopping 3D Tokens (ዜሮ መንቀጥቀጥ)
+                    // ዓለም አቀፍ Blockade Shield Overlay
+                    for (final b in blockades)
+                      Positioned(
+                        left: b.pos[1] * cell,
+                        top: b.pos[0] * cell,
+                        width: cell,
+                        height: cell,
+                        child: IgnorePointer(
+                          child: Container(
+                            decoration: BoxDecoration(
+                              color: b.color.withAlpha(38),
+                              border: Border.all(color: b.color, width: 2.0),
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            alignment: Alignment.topRight,
+                            padding: const EdgeInsets.all(1),
+                            child: Icon(
+                              Icons.shield_rounded,
+                              size: (cell * 0.42).clamp(8.0, 14.0),
+                              color: b.color,
+                            ),
+                          ),
+                        ),
+                      ),
+
+                    // Keyed 3D Sculpted Pawns with Dynamic Ground Shadow
                     for (final token in allTokens)
                       _buildToken(token, cell, movable.contains(token), grouped),
 
@@ -111,8 +137,8 @@ class LudoBoardWidget extends StatelessWidget {
       dy = sin(angle) * cell * 0.22;
     }
 
-    final tokenW = isStacked ? cell * 0.78 : cell * 1.02;
-    final tokenH = isStacked ? cell * 0.92 : cell * 1.18;
+    final tokenW = isStacked ? cell * 0.80 : cell * 1.04;
+    final tokenH = isStacked ? cell * 0.96 : cell * 1.24;
     final color = engine.colorValue(token.owner);
     final isHopping = engine.hoppingToken == token;
 
@@ -121,7 +147,7 @@ class LudoBoardWidget extends StatelessWidget {
       duration: const Duration(milliseconds: 135),
       curve: Curves.easeInOutCubic,
       left: pos[1] * cell + (cell - tokenW) / 2 + dx,
-      top: pos[0] * cell + (cell - tokenH) / 2 - cell * 0.1 + dy,
+      top: pos[0] * cell + (cell - tokenH) / 2 - cell * 0.14 + dy,
       width: tokenW,
       height: tokenH,
       child: GestureDetector(
@@ -135,8 +161,9 @@ class LudoBoardWidget extends StatelessWidget {
           isHopping: isHopping,
           hopTick: engine.hopTick,
           cell: cell,
+          highlighted: canTap,
           child: CustomPaint(
-            painter: _GlossyPawnPainter(color: color, highlighted: canTap),
+            painter: _Sculpted3DPawnPainter(color: color),
           ),
         ),
       ),
@@ -144,17 +171,19 @@ class LudoBoardWidget extends StatelessWidget {
   }
 }
 
-/// ጠጠሩ ሳይፈርስና ሳይንቀጠቀጥ በለስላሳ ቅስት እንዲዘል የሚያደርግ Widget
+/// ጠጠሩ ወደ ላይ ሲዘል ጥላው መሬት ላይ የሚቀር 3D Hop Widget
 class _SmoothTokenHop extends StatefulWidget {
   final bool isHopping;
   final int hopTick;
   final double cell;
+  final bool highlighted;
   final Widget child;
 
   const _SmoothTokenHop({
     required this.isHopping,
     required this.hopTick,
     required this.cell,
+    required this.highlighted,
     required this.child,
   });
 
@@ -199,16 +228,223 @@ class _SmoothTokenHopState extends State<_SmoothTokenHop>
       animation: _ctrl,
       builder: (_, child) {
         final arc = sin(pi * _ctrl.value);
-        final lift = arc * widget.cell * 0.40;
+        final lift = arc * widget.cell * 0.44;
         final scale = 1.0 + arc * 0.14;
-        return Transform.translate(
-          offset: Offset(0, -lift),
-          child: Transform.scale(scale: scale, child: child),
+
+        return Stack(
+          fit: StackFit.expand,
+          clipBehavior: Clip.none,
+          children: [
+            // Ground Layer: Stationary Dynamic Shadow + Neon Selection Ring
+            CustomPaint(
+              painter: _PawnGroundPainter(
+                hopArc: arc,
+                highlighted: widget.highlighted,
+              ),
+            ),
+            // Lifted 3D Pawn Layer
+            Transform.translate(
+              offset: Offset(0, -lift),
+              child: Transform.scale(scale: scale, child: child),
+            ),
+          ],
         );
       },
       child: widget.child,
     );
   }
+}
+
+class _PawnGroundPainter extends CustomPainter {
+  final double hopArc;
+  final bool highlighted;
+
+  _PawnGroundPainter({required this.hopArc, required this.highlighted});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+
+    if (highlighted) {
+      canvas.drawOval(
+        Rect.fromCenter(center: Offset(w * 0.5, h * 0.87), width: w * 0.98, height: h * 0.28),
+        Paint()
+          ..color = MicahColors.neonLime
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.5,
+      );
+      canvas.drawOval(
+        Rect.fromCenter(center: Offset(w * 0.5, h * 0.87), width: w * 0.98, height: h * 0.28),
+        Paint()..color = MicahColors.neonLime.withAlpha(42),
+      );
+    }
+
+    // Dynamic Ground Shadow (ጠጠሩ ወደ ላይ ሲዘል ጥላው ይጠባልና ይፈዛል)
+    final sScale = 1.0 - hopArc * 0.28;
+    final sAlpha = (120 - hopArc * 50).toInt().clamp(40, 125);
+    canvas.drawOval(
+      Rect.fromCenter(
+        center: Offset(w * 0.53, h * 0.90),
+        width: w * 0.80 * sScale,
+        height: h * 0.21 * sScale,
+      ),
+      Paint()..color = Colors.black.withAlpha(sAlpha),
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _PawnGroundPainter old) =>
+      old.hopArc != hopArc || old.highlighted != highlighted;
+}
+
+/// 3D Sculpted Pawn (Pedestal Base + Volumetric Body + Collar + Glossy Sphere Head)
+class _Sculpted3DPawnPainter extends CustomPainter {
+  final Color color;
+  _Sculpted3DPawnPainter({required this.color});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final dark = Color.lerp(color, Colors.black, 0.48)!;
+    final deep = Color.lerp(color, Colors.black, 0.65)!;
+    final bright = Color.lerp(color, Colors.white, 0.45)!;
+    final gleam = Color.lerp(color, Colors.white, 0.78)!;
+
+    // 1. 3D Pedestal Base (Lower Dark Rim)
+    final lowerBase = Rect.fromCenter(
+      center: Offset(w * 0.5, h * 0.84),
+      width: w * 0.74,
+      height: h * 0.21,
+    );
+    canvas.drawOval(
+      lowerBase,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.centerLeft,
+          end: Alignment.centerRight,
+          colors: [dark, deep],
+        ).createShader(lowerBase),
+    );
+
+    // 2. 3D Pedestal Upper Lip
+    final upperBase = Rect.fromCenter(
+      center: Offset(w * 0.5, h * 0.80),
+      width: w * 0.72,
+      height: h * 0.19,
+    );
+    canvas.drawOval(
+      upperBase,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [bright, color, dark],
+        ).createShader(upperBase),
+    );
+    canvas.drawOval(
+      upperBase,
+      Paint()
+        ..color = Colors.white.withAlpha(90)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.8,
+    );
+
+    // 3. Sculpted 3D Conical Body (Multi-stop Cylindrical Shading)
+    final bodyPath = Path()
+      ..moveTo(w * 0.22, h * 0.80)
+      ..quadraticBezierTo(w * 0.34, h * 0.54, w * 0.41, h * 0.39)
+      ..lineTo(w * 0.59, h * 0.39)
+      ..quadraticBezierTo(w * 0.66, h * 0.54, w * 0.78, h * 0.80)
+      ..quadraticBezierTo(w * 0.50, h * 0.89, w * 0.22, h * 0.80)
+      ..close();
+
+    final bodyRect = Rect.fromLTWH(w * 0.20, h * 0.38, w * 0.60, h * 0.52);
+    canvas.drawPath(
+      bodyPath,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.centerLeft,
+          end: Alignment.centerRight,
+          stops: const [0.0, 0.28, 0.62, 0.88, 1.0],
+          colors: [dark, bright, color, dark, Color.lerp(color, Colors.white, 0.18)!],
+        ).createShader(bodyRect),
+    );
+    canvas.drawPath(
+      bodyPath,
+      Paint()
+        ..color = Colors.black.withAlpha(115)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.85,
+    );
+
+    // Vertical Specular Highlight Strip on Body
+    final shinePath = Path()
+      ..moveTo(w * 0.36, h * 0.77)
+      ..quadraticBezierTo(w * 0.41, h * 0.57, w * 0.45, h * 0.43)
+      ..lineTo(w * 0.49, h * 0.43)
+      ..quadraticBezierTo(w * 0.46, h * 0.58, w * 0.43, h * 0.78)
+      ..close();
+    canvas.drawPath(shinePath, Paint()..color = Colors.white.withAlpha(70));
+
+    // 4. 3D Neck Collar Ring
+    final collar = Rect.fromCenter(
+      center: Offset(w * 0.5, h * 0.40),
+      width: w * 0.36,
+      height: h * 0.085,
+    );
+    canvas.drawOval(
+      collar,
+      Paint()
+        ..shader = LinearGradient(
+          colors: [bright, color, dark],
+        ).createShader(collar),
+    );
+    canvas.drawOval(
+      collar,
+      Paint()
+        ..color = Colors.black.withAlpha(90)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.7,
+    );
+
+    // 5. Glossy 3D Sphere Head
+    final headCenter = Offset(w * 0.50, h * 0.25);
+    final headR = w * 0.265;
+    canvas.drawCircle(
+      headCenter,
+      headR,
+      Paint()
+        ..shader = RadialGradient(
+          center: const Alignment(-0.38, -0.42),
+          radius: 0.95,
+          stops: const [0.0, 0.28, 0.72, 1.0],
+          colors: [gleam, bright, color, dark],
+        ).createShader(Rect.fromCircle(center: headCenter, radius: headR)),
+    );
+    canvas.drawCircle(
+      headCenter,
+      headR,
+      Paint()
+        ..color = Colors.black.withAlpha(110)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.85,
+    );
+
+    // Top-Left Specular Gleam on Sphere
+    canvas.drawOval(
+      Rect.fromCenter(
+        center: Offset(w * 0.41, h * 0.19),
+        width: headR * 0.54,
+        height: headR * 0.36,
+      ),
+      Paint()..color = Colors.white.withAlpha(215),
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _Sculpted3DPawnPainter old) => old.color != color;
 }
 
 class _CaptureBurstOverlay extends StatelessWidget {
@@ -288,90 +524,6 @@ class _CaptureBurstPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _CaptureBurstPainter old) => old.progress != progress;
-}
-
-class _GlossyPawnPainter extends CustomPainter {
-  final Color color;
-  final bool highlighted;
-  _GlossyPawnPainter({required this.color, required this.highlighted});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final w = size.width;
-    final h = size.height;
-
-    if (highlighted) {
-      canvas.drawOval(
-        Rect.fromCenter(center: Offset(w / 2, h * 0.84), width: w * 0.96, height: h * 0.28),
-        Paint()
-          ..color = MicahColors.neonLime
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.6,
-      );
-    }
-
-    canvas.drawOval(
-      Rect.fromCenter(center: Offset(w / 2, h * 0.87), width: w * 0.76, height: h * 0.20),
-      Paint()..color = Colors.black.withAlpha(95),
-    );
-
-    final bodyPath = Path()
-      ..moveTo(w * 0.22, h * 0.84)
-      ..quadraticBezierTo(w * 0.36, h * 0.50, w * 0.44, h * 0.36)
-      ..lineTo(w * 0.56, h * 0.36)
-      ..quadraticBezierTo(w * 0.64, h * 0.50, w * 0.78, h * 0.84)
-      ..quadraticBezierTo(w * 0.50, h * 0.94, w * 0.22, h * 0.84)
-      ..close();
-
-    final bodyShader = LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: [
-        Color.lerp(color, Colors.white, 0.35)!,
-        color,
-        Color.lerp(color, Colors.black, 0.38)!,
-      ],
-    ).createShader(Rect.fromLTWH(0, 0, w, h));
-
-    canvas.drawPath(bodyPath, Paint()..shader = bodyShader);
-    canvas.drawPath(
-      bodyPath,
-      Paint()
-        ..color = Colors.black.withAlpha(110)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 0.9,
-    );
-
-    final headCenter = Offset(w * 0.5, h * 0.28);
-    final headR = w * 0.25;
-    final headShader = RadialGradient(
-      center: const Alignment(-0.35, -0.35),
-      colors: [
-        Color.lerp(color, Colors.white, 0.72)!,
-        color,
-        Color.lerp(color, Colors.black, 0.35)!,
-      ],
-    ).createShader(Rect.fromCircle(center: headCenter, radius: headR));
-
-    canvas.drawCircle(headCenter, headR, Paint()..shader = headShader);
-    canvas.drawCircle(
-      headCenter,
-      headR,
-      Paint()
-        ..color = Colors.black.withAlpha(100)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 0.8,
-    );
-    canvas.drawCircle(
-      Offset(w * 0.42, h * 0.22),
-      headR * 0.26,
-      Paint()..color = Colors.white.withAlpha(205),
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant _GlossyPawnPainter old) =>
-      old.color != color || old.highlighted != highlighted;
 }
 
 class _MicahBoardPainter extends CustomPainter {
