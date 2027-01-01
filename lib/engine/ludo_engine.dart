@@ -31,7 +31,6 @@ class LudoEngine extends ChangeNotifier {
   final Map<PlayerColor, String> customNames;
   final bool hapticsEnabled;
 
-  // === Phase 4 Online Multiplayer Support ===
   final PlayerColor? localOnlineColor;
   final void Function(Map<String, dynamic> state)? onOnlineSync;
 
@@ -47,7 +46,6 @@ class LudoEngine extends ChangeNotifier {
   bool isMoving = false;
   bool _disposed = false;
 
-  // === Phase 3 Animation & Effect Signals ===
   Token? hoppingToken;
   int hopTick = 0;
   int captureEventId = 0;
@@ -130,7 +128,7 @@ class LudoEngine extends ChangeNotifier {
 
     statusMessage = isOnline
         ? (isLocalPlayersTurn ? S.t('online_your_turn') : S.t('online_waiting_turn'))
-        : S.t('tap_dice');
+        : _turnPrompt();
 
     if (!isOnline && bots.contains(currentPlayer)) {
       Future.delayed(const Duration(milliseconds: 650), rollDice);
@@ -272,7 +270,7 @@ class LudoEngine extends ChangeNotifier {
     _initTokens();
     statusMessage = isOnline
         ? (isLocalPlayersTurn ? S.t('online_your_turn') : S.t('online_waiting_turn'))
-        : S.t('tap_dice');
+        : _turnPrompt();
     _safeNotify();
     if (isOnline) _emitOnline();
     if (!isOnline && bots.contains(currentPlayer)) {
@@ -292,6 +290,25 @@ class LudoEngine extends ChangeNotifier {
 
   PlayerColor get currentPlayer => activePlayers[currentTurnIdx];
   bool get isCurrentPlayerBot => !isOnline && bots.contains(currentPlayer);
+
+  /// በ2v2 ቡድን ጨዋታ አንድ ተጫዋች ጠጠሮቹን አስገብቶ ሲጨርስ የጓደኛውን ጠጠር እያገዘ መሆኑን ይጠቁማል
+  bool isPlayerAssisting(PlayerColor c) {
+    if (mode != GameMode.team || winnerLabel != null) return false;
+    return homeCount(c) >= tokensNeededToWin &&
+        homeCount(teammateOf(c)) < tokensNeededToWin;
+  }
+
+  bool get isAssistingTeammate => isPlayerAssisting(currentPlayer);
+
+  String _turnPrompt() {
+    if (isAssistingTeammate) {
+      final mate = teammateOf(currentPlayer);
+      return '${playerName(currentPlayer)} ${S.t('assisting_label')} ${playerName(mate)}';
+    }
+    return isCurrentPlayerBot
+        ? '${playerName(currentPlayer)} ${S.t('bot_playing')}'
+        : '${playerName(currentPlayer)} ${S.t('turn_suffix')}';
+  }
 
   String playerName(PlayerColor c) {
     final name = customNames[c];
@@ -314,6 +331,13 @@ class LudoEngine extends ChangeNotifier {
       PlayerColor.yellow => MicahColors.ludoYellow,
       PlayerColor.blue => MicahColors.ludoBlue,
     };
+  }
+
+  int _teamGroupId(PlayerColor c) {
+    if (mode == GameMode.team) {
+      return (c == PlayerColor.red || c == PlayerColor.yellow) ? 0 : 1;
+    }
+    return c.index;
   }
 
   int homeCount(PlayerColor c) => tokens[c]!.where((t) => t.isHome).length;
@@ -350,7 +374,7 @@ class LudoEngine extends ChangeNotifier {
   }
 
   PlayerColor get controllableColor {
-    if (mode == GameMode.team && homeCount(currentPlayer) >= tokensNeededToWin) {
+    if (isAssistingTeammate) {
       return teammateOf(currentPlayer);
     }
     return currentPlayer;
@@ -367,10 +391,87 @@ class LudoEngine extends ChangeNotifier {
     return [pos[0].toDouble(), pos[1].toDouble()];
   }
 
+  /// ዓለም አቀፍ Blockade ህግ፦ መደበኛ ሳጥን ላይ 2+ የተቃራኒ ጠጠሮች ካሉ ማረፍም ሆነ ማለፍ ይታገዳል
+  bool isBlockedByOpponent(int globalIdx, PlayerColor mover) {
+    if (safeSquares.contains(globalIdx)) return false;
+    final Map<int, int> oppGroupCounts = {};
+    for (final entry in tokens.entries) {
+      if (isTeammate(entry.key, mover)) continue;
+      final groupId = _teamGroupId(entry.key);
+      for (final other in entry.value) {
+        if (!other.isInYard && other.progress <= 50) {
+          if ((startOffsets[other.owner]! + other.progress) % 52 == globalIdx) {
+            final count = (oppGroupCounts[groupId] ?? 0) + 1;
+            oppGroupCounts[groupId] = count;
+            if (count >= 2) return true;
+          }
+        }
+      }
+    }
+    return false;
+  }
+
+  /// ቦርዱ ላይ የShield ምልክት ለማሳየት ሁሉንም ንቁ Blockade ሳጥኖች ይመልሳል
+  List<({List<double> pos, Color color})> get activeBlockades {
+    final Map<int, Map<int, List<PlayerColor>>> bySquare = {};
+    for (final entry in tokens.entries) {
+      final groupId = _teamGroupId(entry.key);
+      for (final t in entry.value) {
+        if (!t.isInYard && t.progress <= 50) {
+          final gIdx = (startOffsets[t.owner]! + t.progress) % 52;
+          if (safeSquares.contains(gIdx)) continue;
+          bySquare.putIfAbsent(gIdx, () => {});
+          bySquare[gIdx]!.putIfAbsent(groupId, () => []).add(t.owner);
+        }
+      }
+    }
+
+    final result = <({List<double> pos, Color color})>[];
+    for (final sq in bySquare.entries) {
+      for (final grp in sq.value.values) {
+        if (grp.length >= 2) {
+          final coords = mainPath[sq.key];
+          result.add((
+            pos: [coords[0].toDouble(), coords[1].toDouble()],
+            color: colorValue(grp.first),
+          ));
+          break;
+        }
+      }
+    }
+    return result;
+  }
+
+  int _friendlyCountAt(int globalIdx, PlayerColor owner, {Token? exclude}) {
+    int count = 0;
+    for (final entry in tokens.entries) {
+      if (!isTeammate(entry.key, owner)) continue;
+      for (final other in entry.value) {
+        if (identical(other, exclude)) continue;
+        if (!other.isInYard && other.progress <= 50) {
+          if ((startOffsets[other.owner]! + other.progress) % 52 == globalIdx) {
+            count++;
+          }
+        }
+      }
+    }
+    return count;
+  }
+
   bool canMove(Token t, int dice) {
     if (t.isHome) return false;
     if (t.isInYard) return dice == 6;
-    return t.progress + dice <= 56;
+    if (t.progress + dice > 56) return false;
+
+    for (int s = 1; s <= dice; s++) {
+      final nextP = t.progress + s;
+      if (nextP > 50) break;
+      final globalIdx = (startOffsets[t.owner]! + nextP) % 52;
+      if (isBlockedByOpponent(globalIdx, t.owner)) {
+        return false;
+      }
+    }
+    return true;
   }
 
   List<Token> get movableTokens {
@@ -436,7 +537,9 @@ class LudoEngine extends ChangeNotifier {
       await Future.delayed(const Duration(milliseconds: 300));
       await moveToken(isCurrentPlayerBot ? _chooseAiMove(moves) : moves.first);
     } else {
-      statusMessage = S.t('select_token');
+      statusMessage = isAssistingTeammate
+          ? '${playerName(currentPlayer)} ${S.t('assisting_label')} ${playerName(controllableColor)}'
+          : S.t('select_token');
       _safeNotify();
       _emitOnline();
     }
@@ -459,11 +562,33 @@ class LudoEngine extends ChangeNotifier {
     for (final t in moves) {
       if (!t.isInYard && t.progress + diceValue <= 50) {
         final target = (startOffsets[t.owner]! + t.progress + diceValue) % 52;
-        if (!safeSquares.contains(target) && _bestOpponentAt(target, t.owner) != null) {
+        if (!safeSquares.contains(target) &&
+            !isBlockedByOpponent(target, t.owner) &&
+            _bestOpponentAt(target, t.owner) != null) {
           return t;
         }
       }
     }
+    for (final t in moves) {
+      if (t.progress + diceValue == 56) return t;
+    }
+    for (final t in moves) {
+      if (!t.isInYard && t.progress + diceValue <= 50) {
+        final target = (startOffsets[t.owner]! + t.progress + diceValue) % 52;
+        if (safeSquares.contains(target)) return t;
+      }
+    }
+    for (final t in moves) {
+      if (t.isInYard && diceValue == 6) return t;
+    }
+    final sorted = List<Token>.from(moves)..sort((a, b) => b.progress.compareTo(a.progress));
+    return sorted.first;
+  }
+
+  Token _chooseExpertMove(List<Token> moves) {
+    Token best = moves.first;
+    double bestScore = -1e9;
+
     for (final t in moves) {
       if (t.progress + diceValue == 56) return t;
     }
@@ -490,7 +615,13 @@ class LudoEngine extends ChangeNotifier {
 
       if (!t.isInYard && t.progress <= 50) {
         final curGlobal = (startOffsets[t.owner]! + t.progress) % 52;
-        if (_isThreatened(curGlobal, t.owner)) score += 75 + t.progress * 0.8;
+        final isPartOfBlock =
+            !safeSquares.contains(curGlobal) && _friendlyCountAt(curGlobal, t.owner, exclude: t) >= 1;
+        if (isPartOfBlock) {
+          score -= 22; // ጠንካራ Blockን ያለምክንያት አለመስበር
+        } else if (_isThreatened(curGlobal, t.owner)) {
+          score += 75 + t.progress * 0.8;
+        }
         if (safeSquares.contains(curGlobal)) score -= 18;
       }
 
@@ -507,6 +638,9 @@ class LudoEngine extends ChangeNotifier {
         }
         if (safeSquares.contains(targetGlobal)) {
           score += 52;
+        } else if (_friendlyCountAt(targetGlobal, t.owner, exclude: t) >= 1) {
+          // አዲስ Blockade መፍጠር ትልቅ ስትራቴጂካዊ ዋጋ አለው
+          score += 64;
         } else if (_isThreatened(targetGlobal, t.owner)) {
           score -= (60 + nextProg * 0.7);
         }
@@ -522,6 +656,7 @@ class LudoEngine extends ChangeNotifier {
   }
 
   Token? _bestOpponentAt(int globalIdx, PlayerColor mover) {
+    if (isBlockedByOpponent(globalIdx, mover)) return null;
     Token? bestVictim;
     for (final entry in tokens.entries) {
       if (isTeammate(entry.key, mover)) continue;
@@ -593,7 +728,7 @@ class LudoEngine extends ChangeNotifier {
 
     if (t.progress <= 50) {
       final idx = (startOffsets[t.owner]! + t.progress) % 52;
-      if (!safeSquares.contains(idx)) {
+      if (!safeSquares.contains(idx) && !isBlockedByOpponent(idx, t.owner)) {
         for (final entry in tokens.entries) {
           if (isTeammate(entry.key, t.owner)) continue;
           for (final other in entry.value) {
@@ -603,7 +738,7 @@ class LudoEngine extends ChangeNotifier {
                 lastCaptureColor = colorValue(other.owner);
                 captureEventId++;
                 other.progress = -1;
-                captures[t.owner] = (captures[t.owner] ?? 0) + 1;
+                captures[currentPlayer] = (captures[currentPlayer] ?? 0) + 1;
                 captured = true;
                 bonusTurn = true;
               }
@@ -675,9 +810,7 @@ class LudoEngine extends ChangeNotifier {
       return;
     }
 
-    statusMessage = isCurrentPlayerBot
-        ? '${playerName(currentPlayer)} ${S.t('bot_playing')}'
-        : '${playerName(currentPlayer)} ${S.t('turn_suffix')}';
+    statusMessage = _turnPrompt();
     _safeNotify();
 
     if (isCurrentPlayerBot && winnerLabel == null) {
