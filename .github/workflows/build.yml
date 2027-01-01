@@ -30,16 +30,25 @@ jobs:
           touch assets/images/.gitkeep
           cp pubspec.yaml pubspec.yaml.bak
           cp lib/main.dart main.dart.bak
+          if [ -d "test" ]; then mv test test.bak; fi
           flutter create --platforms=android,ios --org com.micah.ludo --project-name micah_ludo .
           mv pubspec.yaml.bak pubspec.yaml
           mv main.dart.bak lib/main.dart
           rm -rf test
+          if [ -d "test.bak" ]; then mv test.bak test; fi
+          rm -f analysis_options.yaml
           sed -i 's/android:label="[^"]*"/android:label="MICAH LUDO"/g' android/app/src/main/AndroidManifest.xml
           grep -q 'android.permission.INTERNET' android/app/src/main/AndroidManifest.xml || sed -i 's/<application/<uses-permission android:name="android.permission.INTERNET"\/>\n    <application/' android/app/src/main/AndroidManifest.xml
           sed -i 's/<string>Micah Ludo<\/string>/<string>MICAH LUDO<\/string>/g; s/<string>micah_ludo<\/string>/<string>MICAH LUDO<\/string>/g' ios/Runner/Info.plist
 
       - name: Install dependencies
         run: flutter pub get
+
+      - name: Static Analysis
+        run: flutter analyze --no-fatal-infos
+
+      - name: Run Unit Tests
+        run: flutter test
 
       - name: Generate App Icon if logo exists
         run: |
