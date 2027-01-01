@@ -41,6 +41,7 @@ class _OnlineMenuDialogState extends State<_OnlineMenuDialog> {
 
   void _openServerConfig() {
     final urlCtrl = TextEditingController(text: GameStore.onlineDbUrl);
+    final apiKeyCtrl = TextEditingController(text: GameStore.firebaseWebApiKey);
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -53,27 +54,40 @@ class _OnlineMenuDialogState extends State<_OnlineMenuDialog> {
           S.t('server_config'),
           style: const TextStyle(color: MicahColors.iceWhite, fontWeight: FontWeight.w800, fontSize: 16),
         ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              S.t('server_missing'),
-              style: const TextStyle(color: MicahColors.steelGray, fontSize: 12),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: urlCtrl,
-              style: const TextStyle(color: MicahColors.iceWhite, fontSize: 12.5),
-              decoration: InputDecoration(
-                hintText: S.t('server_url_hint'),
-                hintStyle: TextStyle(color: MicahColors.steelGray.withAlpha(140), fontSize: 11.5),
-                filled: true,
-                fillColor: MicahColors.midnightNavy,
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextField(
+                controller: urlCtrl,
+                style: const TextStyle(color: MicahColors.iceWhite, fontSize: 12.5),
+                decoration: InputDecoration(
+                  labelText: 'Database URL',
+                  labelStyle: const TextStyle(color: MicahColors.steelGray, fontSize: 12),
+                  hintText: S.t('server_url_hint'),
+                  hintStyle: TextStyle(color: MicahColors.steelGray.withAlpha(140), fontSize: 11.5),
+                  filled: true,
+                  fillColor: MicahColors.midnightNavy,
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                ),
               ),
-            ),
-          ],
+              const SizedBox(height: 10),
+              TextField(
+                controller: apiKeyCtrl,
+                style: const TextStyle(color: MicahColors.iceWhite, fontSize: 12.5),
+                decoration: InputDecoration(
+                  labelText: 'Firebase Web API Key (Auth)',
+                  labelStyle: const TextStyle(color: MicahColors.steelGray, fontSize: 12),
+                  hintText: 'AIzaSy...',
+                  hintStyle: TextStyle(color: MicahColors.steelGray.withAlpha(140), fontSize: 11.5),
+                  filled: true,
+                  fillColor: MicahColors.midnightNavy,
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                ),
+              ),
+            ],
+          ),
         ),
         actions: [
           TextButton(
@@ -87,6 +101,7 @@ class _OnlineMenuDialogState extends State<_OnlineMenuDialog> {
             ),
             onPressed: () {
               GameStore.setOnlineDbUrl(urlCtrl.text);
+              GameStore.setFirebaseWebApiKey(apiKeyCtrl.text);
               Navigator.pop(ctx);
               setState(() => _error = null);
               ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(S.t('server_saved'))));
@@ -164,6 +179,7 @@ class _OnlineMenuDialogState extends State<_OnlineMenuDialog> {
   @override
   Widget build(BuildContext context) {
     final configured = GameStore.isOnlineConfigured;
+    final authReady = GameStore.hasFirebaseAuthConfig;
 
     return Dialog(
       backgroundColor: Colors.transparent,
@@ -193,7 +209,7 @@ class _OnlineMenuDialogState extends State<_OnlineMenuDialog> {
                 ],
               ),
 
-              // Server Status Pill
+              // Server + Auth Status Pill
               InkWell(
                 onTap: _openServerConfig,
                 borderRadius: BorderRadius.circular(12),
@@ -203,22 +219,26 @@ class _OnlineMenuDialogState extends State<_OnlineMenuDialog> {
                     color: MicahColors.midnightNavy,
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(
-                      color: configured ? MicahColors.neonLime.withAlpha(140) : MicahColors.royalGold.withAlpha(140),
+                      color: (configured && authReady)
+                          ? MicahColors.neonLime.withAlpha(140)
+                          : MicahColors.royalGold.withAlpha(140),
                     ),
                   ),
                   child: Row(
                     children: [
                       Icon(
-                        configured ? Icons.cloud_done_rounded : Icons.cloud_off_rounded,
-                        color: configured ? MicahColors.neonLime : MicahColors.royalGold,
+                        (configured && authReady) ? Icons.verified_user_rounded : Icons.cloud_off_rounded,
+                        color: (configured && authReady) ? MicahColors.neonLime : MicahColors.royalGold,
                         size: 18,
                       ),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          configured ? S.t('server_connected') : S.t('server_missing'),
+                          configured
+                              ? (authReady ? '${S.t('server_connected')} • Auth Ready' : S.t('server_connected'))
+                              : S.t('server_missing'),
                           style: TextStyle(
-                            color: configured ? MicahColors.neonLime : MicahColors.royalGold,
+                            color: (configured && authReady) ? MicahColors.neonLime : MicahColors.royalGold,
                             fontSize: 11.5,
                             fontWeight: FontWeight.w700,
                           ),
@@ -388,7 +408,7 @@ class _OnlineLobbyDialogState extends State<_OnlineLobbyDialog> {
   Timer? _timer;
   bool _launched = false;
 
-  bool get _isHost => _room.hostId == GameStore.localClientId;
+  bool get _isHost => _room.hostId == GameStore.effectiveUserId;
 
   @override
   void initState() {
@@ -429,6 +449,294 @@ class _OnlineLobbyDialogState extends State<_OnlineLobbyDialog> {
           customNames: room.nameMap,
           onlineRoomCode: room.code,
           localOnlineColor: widget.myColor,
+          onlinePlayerUids: room.uidMap,
+          initialStateVersion: room.stateVersion,
+          onFinished: widget.onStateChanged,
+        ),
+      ),
+    );
+  }
+
+  Color _colorVal(PlayerColor c) => switch (c) {
+        PlayerColor.red => MicahColors.ludoRed,
+        PlayerColor.green => MicahColors.ludoGreen,
+        PlayerColor.yellow => MicahColors.ludoYellow,
+        PlayerColor.blue => MicahColors.ludoBlue,
+      };
+
+   @override
+  Widget build(BuildContext context) {
+    final configured = GameStore.isOnlineConfigured;
+    final authReady = GameStore.hasFirebaseAuthConfig;
+
+    return Dialog(
+      backgroundColor: Colors.transparent,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 18),
+      child: SingleChildScrollView(
+        child: Container(
+          padding: const EdgeInsets.all(18),
+          decoration: MicahColors.surfaceCard(borderColor: MicahColors.cyanHairline, radius: 22, softGlow: true),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.wifi_tethering_rounded, color: MicahColors.electricCyan, size: 22),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      S.t('online_title'),
+                      style: const TextStyle(color: MicahColors.iceWhite, fontWeight: FontWeight.w800, fontSize: 17),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close_rounded, color: MicahColors.steelGray, size: 21),
+                    onPressed: () => Navigator.pop(context),
+                  ),
+                ],
+              ),
+
+              // Server + Auth Status Pill
+              InkWell(
+                onTap: _openServerConfig,
+                borderRadius: BorderRadius.circular(12),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                  decoration: BoxDecoration(
+                    color: MicahColors.midnightNavy,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: (configured && authReady)
+                          ? MicahColors.neonLime.withAlpha(140)
+                          : MicahColors.royalGold.withAlpha(140),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        (configured && authReady) ? Icons.verified_user_rounded : Icons.cloud_off_rounded,
+                        color: (configured && authReady) ? MicahColors.neonLime : MicahColors.royalGold,
+                        size: 18,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          configured
+                              ? (authReady ? '${S.t('server_connected')} • Auth Ready' : S.t('server_connected'))
+                              : S.t('server_missing'),
+                          style: TextStyle(
+                            color: (configured && authReady) ? MicahColors.neonLime : MicahColors.royalGold,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      const Icon(Icons.edit_rounded, color: MicahColors.steelGray, size: 16),
+                    ],
+                  ),
+                ),
+              ),
+
+              const SizedBox(height: 14),
+
+              // Classic / Quick Toggle
+              Row(
+                children: [
+                  Expanded(
+                    child: _chip(S.t('classic_mode'), _variant == RuleVariant.classic, () {
+                      setState(() => _variant = RuleVariant.classic);
+                    }),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _chip('${S.t('quick_mode')} ⚡', _variant == RuleVariant.quick, () {
+                      setState(() => _variant = RuleVariant.quick);
+                    }),
+                  ),
+                ],
+              ),
+
+              const SizedBox(height: 12),
+
+              // Create Room Button
+              FilledButton.icon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: MicahColors.neonLime,
+                  foregroundColor: MicahColors.midnightNavy,
+                  padding: const EdgeInsets.symmetric(vertical: 13),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                ),
+                onPressed: _busy ? null : _handleCreate,
+                icon: _busy
+                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Icon(Icons.add_circle_outline_rounded),
+                label: Text(S.t('create_room'), style: const TextStyle(fontWeight: FontWeight.w900)),
+              ),
+
+              const SizedBox(height: 14),
+
+              // Join Room Input + Button
+              Row(
+                children: [
+                  Expanded(
+                    child: SizedBox(
+                      height: 46,
+                      child: TextField(
+                        controller: _codeCtrl,
+                        keyboardType: TextInputType.number,
+                        maxLength: 6,
+                        style: const TextStyle(
+                          color: MicahColors.iceWhite,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 3,
+                        ),
+                        decoration: InputDecoration(
+                          counterText: '',
+                          hintText: S.t('enter_code'),
+                          hintStyle: const TextStyle(color: MicahColors.steelGray, fontSize: 12, letterSpacing: 0),
+                          filled: true,
+                          fillColor: MicahColors.midnightNavy,
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+                          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  SizedBox(
+                    height: 46,
+                    child: FilledButton(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: MicahColors.electricBlue,
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                      ),
+                      onPressed: _busy ? null : _handleJoin,
+                      child: Text(S.t('join_room'), style: const TextStyle(fontWeight: FontWeight.w800)),
+                    ),
+                  ),
+                ],
+              ),
+
+              if (_error != null) ...[
+                const SizedBox(height: 10),
+                Text(
+                  _error!,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(color: MicahColors.ludoRed, fontSize: 12, fontWeight: FontWeight.w700),
+                ),
+              ],
+
+              const SizedBox(height: 12),
+              TextButton(
+                onPressed: () {
+                  Navigator.pop(context);
+                  showChooseGameModeDialog(
+                    context,
+                    baseMode: GameMode.classic,
+                    onStateChanged: widget.onStateChanged,
+                  );
+                },
+                child: Text(
+                  S.t('pass_play_fallback'),
+                  style: const TextStyle(color: MicahColors.electricCyan, fontSize: 12, fontWeight: FontWeight.w700),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+  Widget _chip(String label, bool active, VoidCallback onTap) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 9),
+        decoration: BoxDecoration(
+          color: active ? MicahColors.electricBlue.withAlpha(70) : MicahColors.midnightNavy,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: active ? MicahColors.electricCyan : MicahColors.subtleBorder),
+        ),
+        child: Center(
+          child: Text(
+            label,
+            style: TextStyle(
+              color: active ? MicahColors.iceWhite : MicahColors.steelGray,
+              fontWeight: FontWeight.w700,
+              fontSize: 12.5,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _OnlineLobbyDialog extends StatefulWidget {
+  final OnlineRoom initialRoom;
+  final PlayerColor myColor;
+  final VoidCallback onStateChanged;
+
+  const _OnlineLobbyDialog({
+    required this.initialRoom,
+    required this.myColor,
+    required this.onStateChanged,
+  });
+
+  @override
+  State<_OnlineLobbyDialog> createState() => _OnlineLobbyDialogState();
+}
+
+class _OnlineLobbyDialogState extends State<_OnlineLobbyDialog> {
+  late OnlineRoom _room;
+  Timer? _timer;
+  bool _launched = false;
+
+  bool get _isHost => _room.hostId == GameStore.effectiveUserId;
+
+  @override
+  void initState() {
+    super.initState();
+    _room = widget.initialRoom;
+    _timer = Timer.periodic(const Duration(milliseconds: 1100), (_) => _poll());
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _poll() async {
+    try {
+      final latest = await OnlineService.fetchRoom(_room.code);
+      if (!mounted || latest == null) return;
+      setState(() => _room = latest);
+      if (latest.status == 'playing' && !_launched) {
+        _launchMatch(latest);
+      }
+    } catch (_) {}
+  }
+
+  void _launchMatch(OnlineRoom room) {
+    _launched = true;
+    _timer?.cancel();
+    Navigator.pop(context);
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => GameScreen(
+          mode: GameMode.classic,
+          variant: room.variant,
+          players: room.orderedColors,
+          bots: const {},
+          customNames: room.nameMap,
+          onlineRoomCode: room.code,
+          localOnlineColor: widget.myColor,
+          onlinePlayerUids: room.uidMap,
           initialStateVersion: room.stateVersion,
           onFinished: widget.onStateChanged,
         ),
@@ -464,7 +772,6 @@ class _OnlineLobbyDialogState extends State<_OnlineLobbyDialog> {
               style: const TextStyle(color: MicahColors.iceWhite, fontSize: 18, fontWeight: FontWeight.w800),
             ),
             const SizedBox(height: 12),
-            // Room Code Box
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               decoration: BoxDecoration(
@@ -570,7 +877,9 @@ class _OnlineLobbyDialogState extends State<_OnlineLobbyDialog> {
                       ),
                       onPressed: canStart
                           ? () async {
-                              await OnlineService.startRoom(_room.code);
+                              final firstColor = _room.orderedColors.first;
+                              final firstUid = _room.players[firstColor]?.id;
+                              await OnlineService.startRoom(_room.code, firstTurnUid: firstUid);
                               if (mounted && !_launched) _launchMatch(_room);
                             }
                           : null,
