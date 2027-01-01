@@ -3,6 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:micah_ludo/data/game_store.dart';
 import 'package:micah_ludo/engine/ludo_engine.dart';
 import 'package:micah_ludo/online/online_service.dart';
+import 'package:micah_ludo/theme/shop_catalog.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -265,5 +266,65 @@ void main() {
     expect(GameStore.claimMission('roll_six'), 40);
     expect(GameStore.claimMission('capture_tokens'), 80);
     expect(GameStore.coins, 420);
+  });
+
+  test('Theme & 3D Dice Skin Shop enforces coin prices and persists ownership', () async {
+    SharedPreferences.setMockInitialValues({});
+    await GameStore.init();
+    GameStore.sfxEnabled = false;
+    GameStore.musicEnabled = false;
+    GameStore.hapticsEnabled = false;
+
+    final wood = ShopCatalog.boardThemeById('royal_wood');
+    final neonDice = ShopCatalog.diceSkinById('neon_cyber');
+
+    expect(GameStore.buyOrSelectBoardTheme(wood.id, wood.price), isFalse);
+    expect(GameStore.selectedBoardTheme, 'cyber_neon');
+
+    GameStore.coins = 2500;
+    expect(GameStore.buyOrSelectBoardTheme(wood.id, wood.price), isTrue);
+    expect(GameStore.coins, 1300);
+    expect(GameStore.selectedBoardTheme, 'royal_wood');
+    expect(GameStore.isBoardThemeOwned('royal_wood'), isTrue);
+
+    expect(GameStore.buyOrSelectDiceSkin(neonDice.id, neonDice.price), isTrue);
+    expect(GameStore.coins, 500);
+    expect(GameStore.selectedDiceSkin, 'neon_cyber');
+
+    // Switching back to an already-owned theme costs 0 coins
+    expect(GameStore.buyOrSelectBoardTheme('cyber_neon', 0), isTrue);
+    expect(GameStore.coins, 500);
+  });
+
+  test('Move Destination Preview tags capture/safe squares & Online timeout auto-plays', () async {
+    final engine = LudoEngine(
+      mode: GameMode.classic,
+      variant: RuleVariant.classic,
+      activePlayers: [PlayerColor.red, PlayerColor.yellow],
+      bots: const {},
+      customNames: const {},
+      localOnlineColor: PlayerColor.red,
+      hapticsEnabled: false,
+    );
+
+    // Token 0 at progress 5 -> +3 lands on safe square 8
+    engine.tokens[PlayerColor.red]![0].progress = 5;
+    // Token 1 at progress 7 -> +3 lands on square 10 where single Yellow sits (capture!)
+    engine.tokens[PlayerColor.red]![1].progress = 7;
+    engine.tokens[PlayerColor.yellow]![0].progress = 36; // (26 + 36) % 52 = 10
+
+    engine.hasRolled = true;
+    engine.diceValue = 3;
+
+    final previews = engine.moveDestinationPreviews;
+    expect(previews.length, 2);
+    expect(previews.any((p) => p.isSafeOrHome), isTrue);
+    expect(previews.any((p) => p.isCapture), isTrue);
+
+    // Online timeout auto-play picks the capture move automatically
+    await engine.forceAutoPlayOnTimeout();
+    expect(engine.tokens[PlayerColor.yellow]![0].progress, -1);
+    expect(engine.captures[PlayerColor.red], 1);
+    engine.dispose();
   });
 }
