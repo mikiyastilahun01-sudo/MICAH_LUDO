@@ -7,8 +7,8 @@ class SoundManager {
   SoundManager._();
   static final SoundManager instance = SoundManager._();
 
-  final List<AudioPlayer> _sfxPool = List.generate(3, (_) => AudioPlayer());
-  final AudioPlayer _bgmPlayer = AudioPlayer();
+  List<AudioPlayer>? _sfxPool;
+  AudioPlayer? _bgmPlayer;
   int _poolIdx = 0;
   bool _bgmPlaying = false;
 
@@ -23,7 +23,8 @@ class SoundManager {
   Future<void> _playSfx(Uint8List bytes, {double volume = 0.75}) async {
     if (!GameStore.sfxEnabled) return;
     try {
-      final player = _sfxPool[_poolIdx % _sfxPool.length];
+      _sfxPool ??= List.generate(3, (_) => AudioPlayer());
+      final player = _sfxPool![_poolIdx % _sfxPool!.length];
       _poolIdx++;
       await player.stop();
       await player.setVolume(volume);
@@ -32,31 +33,37 @@ class SoundManager {
   }
 
   Future<void> playDiceRoll() async {
+    if (!GameStore.sfxEnabled) return;
     _diceWav ??= _buildDiceRattleWav();
     await _playSfx(_diceWav!, volume: 0.7);
   }
 
   Future<void> playStep() async {
+    if (!GameStore.sfxEnabled) return;
     _stepWav ??= _buildToneWav([520, 680], 0.055, wave: 'sine', decay: 7.0);
     await _playSfx(_stepWav!, volume: 0.55);
   }
 
   Future<void> playCapture() async {
+    if (!GameStore.sfxEnabled) return;
     _captureWav ??= _buildCaptureWav();
     await _playSfx(_captureWav!, volume: 0.85);
   }
 
   Future<void> playSixBonus() async {
+    if (!GameStore.sfxEnabled) return;
     _sixWav ??= _buildChordArpWav([523.25, 659.25, 783.99, 1046.5], 0.075);
     await _playSfx(_sixWav!, volume: 0.75);
   }
 
   Future<void> playHome() async {
+    if (!GameStore.sfxEnabled) return;
     _homeWav ??= _buildChordArpWav([587.33, 880.0, 1174.66], 0.09);
     await _playSfx(_homeWav!, volume: 0.8);
   }
 
   Future<void> playWin() async {
+    if (!GameStore.sfxEnabled) return;
     _winWav ??= _buildChordArpWav([523.25, 659.25, 783.99, 1046.5, 1318.5], 0.12);
     await _playSfx(_winWav!, volume: 0.85);
   }
@@ -65,20 +72,19 @@ class SoundManager {
     try {
       if (GameStore.musicEnabled) {
         if (_bgmPlaying) return;
+        _bgmPlayer ??= AudioPlayer();
         _bgmWav ??= _buildAmbientBgmWav();
-        await _bgmPlayer.setReleaseMode(ReleaseMode.loop);
-        await _bgmPlayer.setVolume(0.18);
-        await _bgmPlayer.play(BytesSource(_bgmWav!));
+        await _bgmPlayer!.setReleaseMode(ReleaseMode.loop);
+        await _bgmPlayer!.setVolume(0.18);
+        await _bgmPlayer!.play(BytesSource(_bgmWav!));
         _bgmPlaying = true;
       } else {
-        if (!_bgmPlaying) return;
-        await _bgmPlayer.stop();
+        if (!_bgmPlaying || _bgmPlayer == null) return;
+        await _bgmPlayer!.stop();
         _bgmPlaying = false;
       }
     } catch (_) {}
   }
-
-  // === PCM WAV Generators (Zero External Assets Needed) ===
 
   Uint8List _encodeWav(List<int> samples, {int sampleRate = 22050}) {
     final dataSize = samples.length * 2;
@@ -95,8 +101,8 @@ class SoundManager {
     writeStr(8, 'WAVE');
     writeStr(12, 'fmt ');
     buffer.setUint32(16, 16, Endian.little);
-    buffer.setUint16(20, 1, Endian.little); // PCM
-    buffer.setUint16(22, 1, Endian.little); // Mono
+    buffer.setUint16(20, 1, Endian.little);
+    buffer.setUint16(22, 1, Endian.little);
     buffer.setUint32(24, sampleRate, Endian.little);
     buffer.setUint32(28, sampleRate * 2, Endian.little);
     buffer.setUint16(32, 2, Endian.little);
@@ -193,16 +199,15 @@ class SoundManager {
   }
 
   Uint8List _buildAmbientBgmWav() {
-    // ለስላሳ 6.4 ሰከንድ Dark Gaming Ambient Loop
     const sr = 22050;
     const dur = 6.4;
     final total = (sr * dur).toInt();
     final samples = List<int>.filled(total, 0);
     const progression = [
-      [130.81, 196.00, 261.63, 329.63], // Cmaj
-      [110.00, 164.81, 220.00, 261.63], // Am
-      [174.61, 220.00, 261.63, 349.23], // Fmaj
-      [146.83, 196.00, 246.94, 293.66], // G
+      [130.81, 196.00, 261.63, 329.63],
+      [110.00, 164.81, 220.00, 261.63],
+      [174.61, 220.00, 261.63, 349.23],
+      [146.83, 196.00, 246.94, 293.66],
     ];
     for (int i = 0; i < total; i++) {
       final t = i / sr;
@@ -214,7 +219,6 @@ class SoundManager {
       for (final f in chord) {
         v += sin(2 * pi * f * t) * 0.16 * (0.45 + 0.55 * padEnv);
       }
-      // ረጋ ያለ pulse arp
       final stepIdx = ((barT / 0.4).floor()) % chord.length;
       final stepT = barT % 0.4;
       final pluck = sin(2 * pi * (chord[stepIdx] * 2) * t) * exp(-stepT * 7.5) * 0.22;
