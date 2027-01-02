@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../data/game_store.dart';
 import '../../l10n/app_strings.dart';
 import '../../theme/micah_theme.dart';
+import '../widgets/neon_ui.dart';
 import 'home_screen.dart';
 
 const List<IconData> proAvatarIcons = [
@@ -72,21 +73,20 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: Container(
-        decoration: const BoxDecoration(gradient: MicahColors.bgGradient),
+      body: NeonArenaBackground(
+        rayCenterY: 0.18,
         child: SafeArea(
           child: Center(
             child: SingleChildScrollView(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 420),
-                child: Container(
-                  padding: const EdgeInsets.all(20),
-                  decoration: MicahColors.surfaceCard(
-                    borderColor: MicahColors.cyanHairline,
-                    radius: 24,
-                    softGlow: true,
-                  ),
+                child: NeonGlossCard(
+                  borderColor: MicahColors.electricCyan,
+                  borderWidth: 1.8,
+                  glowAlpha: 100,
+                  radius: 26,
+                  padding: const EdgeInsets.all(18),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -106,36 +106,36 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                         ],
                       ),
 
-                      // Preview Avatar Badge
+                      // Preview Glowing Avatar Badge
                       Center(
                         child: Container(
-                          width: 74,
-                          height: 74,
+                          width: 78,
+                          height: 78,
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
-                            gradient: LinearGradient(
+                            gradient: const RadialGradient(
                               colors: [
-                                MicahColors.electricBlue.withAlpha(110),
-                                MicahColors.electricCyan.withAlpha(60),
+                                Color(0xFF1D5AC7),
+                                Color(0xFF07193B),
                               ],
                             ),
-                            border: Border.all(color: MicahColors.neonLime, width: 2.2),
+                            border: Border.all(color: MicahColors.royalGold, width: 2.5),
                             boxShadow: [
                               BoxShadow(
-                                color: MicahColors.electricCyan.withAlpha(70),
-                                blurRadius: 16,
+                                color: MicahColors.electricCyan.withAlpha(115),
+                                blurRadius: 18,
                               ),
                             ],
                           ),
                           child: Icon(
                             proAvatarFor(_selectedAvatar),
                             color: MicahColors.iceWhite,
-                            size: 36,
+                            size: 38,
                           ),
                         ),
                       ),
 
-                      const SizedBox(height: 14),
+                      const SizedBox(height: 12),
                       Text(
                         S.t('welcome_title'),
                         textAlign: TextAlign.center,
@@ -143,7 +143,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                           color: MicahColors.iceWhite,
                           fontSize: 20,
                           fontWeight: FontWeight.w900,
-                          letterSpacing: 1.2,
+                          letterSpacing: 1.3,
                         ),
                       ),
                       const SizedBox(height: 4),
@@ -156,16 +156,22 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                         ),
                       ),
 
-                      const SizedBox(height: 18),
+                      const SizedBox(height: 16),
 
-                      // Name Input
-                      Text(
-                        S.t('player_name'),
-                        style: const TextStyle(
-                          color: MicahColors.electricCyan,
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w800,
-                        ),
+                      // Player Name Pill Input
+                      Row(
+                        children: [
+                          const Icon(Icons.person_rounded, color: MicahColors.electricCyan, size: 16),
+                          const SizedBox(width: 6),
+                          Text(
+                            S.t('player_name'),
+                            style: const TextStyle(
+                              color: MicahColors.iceWhite,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ],
                       ),
                       const SizedBox(height: 6),
                       TextField(
@@ -174,7 +180,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                         textCapitalization: TextCapitalization.words,
                         style: const TextStyle(
                           color: MicahColors.iceWhite,
-                          fontWeight: FontWeight.w700,
+                          fontWeight: FontWeight.w800,
                           fontSize: 15,
                         ),
                         onChanged: (_) {
@@ -187,129 +193,147 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                           errorText: _errorText,
                           filled: true,
                           fillColor: MicahColors.midnightNavy,
-                          prefixIcon: const Icon(Icons.person_outline_rounded, color: MicahColors.electricCyan),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(14),
-                            borderSide: BorderSide(color: MicahColors.subtleBorder),
+                          contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+                          suffixIcon: const Icon(Icons.edit_rounded, color: MicahColors.electricCyan, size: 19),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(24),
+                            borderSide: BorderSide(color: MicahColors.electricCyan.withAlpha(160), width: 1.3),
                           ),
                           focusedBorder: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(14),
-                            borderSide: const BorderSide(color: MicahColors.neonLime, width: 1.6),
+                            borderRadius: BorderRadius.circular(24),
+                            borderSide: const BorderSide(color: MicahColors.neonLime, width: 1.8),
+                          ),
+                          errorBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(24),
+                            borderSide: const BorderSide(color: MicahColors.ludoRed, width: 1.5),
+                          ),
+                          focusedErrorBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(24),
+                            borderSide: const BorderSide(color: MicahColors.ludoRed, width: 1.8),
                           ),
                         ),
                       ),
 
                       const SizedBox(height: 16),
 
-                      // Avatar Grid
-                      Text(
-                        S.t('choose_avatar'),
-                        style: const TextStyle(
-                          color: MicahColors.electricCyan,
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w800,
-                        ),
+                      // Avatar & Flag Panel
+                      NeonSectionTab(
+                        icon: Icons.palette_rounded,
+                        title: S.t('choose_avatar'),
+                        iconColor: MicahColors.neonLime,
                       ),
-                      const SizedBox(height: 8),
-                      GridView.builder(
-                        shrinkWrap: true,
-                        physics: const NeverScrollableScrollPhysics(),
-                        itemCount: proAvatarIcons.length,
-                        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: 4,
-                          mainAxisSpacing: 8,
-                          crossAxisSpacing: 8,
-                          childAspectRatio: 1.2,
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: MicahColors.midnightNavy.withAlpha(185),
+                          borderRadius: const BorderRadius.only(
+                            topRight: Radius.circular(14),
+                            bottomLeft: Radius.circular(14),
+                            bottomRight: Radius.circular(14),
+                          ),
+                          border: Border.all(color: MicahColors.electricCyan.withAlpha(110)),
                         ),
-                        itemBuilder: (_, idx) {
-                          final selected = _selectedAvatar == idx;
-                          return InkWell(
-                            onTap: () => setState(() => _selectedAvatar = idx),
-                            borderRadius: BorderRadius.circular(12),
-                            child: Container(
-                              decoration: BoxDecoration(
-                                color: selected
-                                    ? MicahColors.electricBlue.withAlpha(80)
-                                    : MicahColors.midnightNavy,
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(
-                                  color: selected ? MicahColors.neonLime : MicahColors.subtleBorder,
-                                  width: selected ? 1.8 : 1.0,
-                                ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            GridView.builder(
+                              shrinkWrap: true,
+                              physics: const NeverScrollableScrollPhysics(),
+                              itemCount: proAvatarIcons.length,
+                              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: 4,
+                                mainAxisSpacing: 8,
+                                crossAxisSpacing: 8,
+                                childAspectRatio: 1.28,
                               ),
-                              child: Icon(
-                                proAvatarIcons[idx],
-                                color: selected ? MicahColors.neonLime : MicahColors.iceWhite,
-                                size: 24,
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-
-                      const SizedBox(height: 16),
-
-                      // Flag Selector
-                      Text(
-                        S.t('choose_flag'),
-                        style: const TextStyle(
-                          color: MicahColors.electricCyan,
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          for (final flag in proFlagOptions)
-                            InkWell(
-                              onTap: () => setState(() => _selectedFlag = flag),
-                              borderRadius: BorderRadius.circular(10),
-                              child: Container(
-                                width: 42,
-                                height: 36,
-                                alignment: Alignment.center,
-                                decoration: BoxDecoration(
-                                  color: _selectedFlag == flag
-                                      ? MicahColors.electricBlue.withAlpha(75)
-                                      : MicahColors.midnightNavy,
-                                  borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(
-                                    color: _selectedFlag == flag
-                                        ? MicahColors.neonLime
-                                        : MicahColors.subtleBorder,
+                              itemBuilder: (_, idx) {
+                                final selected = _selectedAvatar == idx;
+                                return InkWell(
+                                  onTap: () => setState(() => _selectedAvatar = idx),
+                                  borderRadius: BorderRadius.circular(11),
+                                  child: Container(
+                                    decoration: BoxDecoration(
+                                      gradient: selected
+                                          ? const LinearGradient(
+                                              colors: [Color(0xFF1A5CC7), Color(0xFF0A2A66)],
+                                            )
+                                          : null,
+                                      color: selected ? null : MicahColors.cardBg,
+                                      borderRadius: BorderRadius.circular(11),
+                                      border: Border.all(
+                                        color: selected
+                                            ? MicahColors.neonLime
+                                            : MicahColors.subtleBorder,
+                                        width: selected ? 1.9 : 1.0,
+                                      ),
+                                      boxShadow: selected
+                                          ? [
+                                              BoxShadow(
+                                                color: MicahColors.neonLime.withAlpha(90),
+                                                blurRadius: 8,
+                                              ),
+                                            ]
+                                          : [],
+                                    ),
+                                    child: Icon(
+                                      proAvatarIcons[idx],
+                                      color: selected ? MicahColors.neonLime : MicahColors.iceWhite,
+                                      size: 23,
+                                    ),
                                   ),
-                                ),
-                                child: Text(flag, style: const TextStyle(fontSize: 18)),
-                              ),
+                                );
+                              },
                             ),
-                        ],
+                            const SizedBox(height: 10),
+                            GridView.builder(
+                              shrinkWrap: true,
+                              physics: const NeverScrollableScrollPhysics(),
+                              itemCount: proFlagOptions.length,
+                              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: 4,
+                                mainAxisSpacing: 8,
+                                crossAxisSpacing: 8,
+                                childAspectRatio: 1.45,
+                              ),
+                              itemBuilder: (_, idx) {
+                                final flag = proFlagOptions[idx];
+                                final selected = _selectedFlag == flag;
+                                return InkWell(
+                                  onTap: () => setState(() => _selectedFlag = flag),
+                                  borderRadius: BorderRadius.circular(10),
+                                  child: Container(
+                                    alignment: Alignment.center,
+                                    decoration: BoxDecoration(
+                                      color: selected
+                                          ? MicahColors.electricBlue.withAlpha(80)
+                                          : MicahColors.cardBg,
+                                      borderRadius: BorderRadius.circular(10),
+                                      border: Border.all(
+                                        color: selected
+                                            ? MicahColors.neonLime
+                                            : MicahColors.subtleBorder,
+                                        width: selected ? 1.8 : 1.0,
+                                      ),
+                                    ),
+                                    child: Text(flag, style: const TextStyle(fontSize: 18)),
+                                  ),
+                                );
+                              },
+                            ),
+                          ],
+                        ),
                       ),
 
-                      const SizedBox(height: 22),
+                      const SizedBox(height: 20),
 
-                      // Start Playing CTA
-                      FilledButton.icon(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: MicahColors.neonLime,
-                          foregroundColor: MicahColors.midnightNavy,
-                          padding: const EdgeInsets.symmetric(vertical: 14),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(16),
-                          ),
-                        ),
-                        onPressed: _submit,
-                        icon: const Icon(Icons.play_arrow_rounded, size: 24),
-                        label: Text(
-                          S.t('start_playing'),
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w900,
-                            fontSize: 15,
-                            letterSpacing: 1.0,
-                          ),
-                        ),
+                      // Glossy Neon Lime Enter Arena Button
+                      NeonPillButton(
+                        label: S.t('start_playing'),
+                        icon: Icons.play_arrow_rounded,
+                        showChevrons: true,
+                        height: 50,
+                        fontSize: 15.5,
+                        onTap: _submit,
                       ),
                     ],
                   ),
@@ -329,7 +353,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
         decoration: BoxDecoration(
-          color: active ? MicahColors.electricBlue.withAlpha(80) : MicahColors.midnightNavy,
+          color: active ? MicahColors.electricBlue : MicahColors.midnightNavy,
           borderRadius: BorderRadius.circular(10),
           border: Border.all(color: active ? MicahColors.electricCyan : MicahColors.subtleBorder),
         ),
