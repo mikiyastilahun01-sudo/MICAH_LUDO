@@ -625,6 +625,7 @@ class _GameScreenState extends State<GameScreen> {
                         child: ConstrainedBox(
                           constraints: const BoxConstraints(maxWidth: 460),
                           child: Stack(
+                            clipBehavior: Clip.none,
                             alignment: Alignment.center,
                             children: [
                               LudoBoardWidget(engine: engine),
