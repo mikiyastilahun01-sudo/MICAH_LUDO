@@ -10,6 +10,7 @@ import '../../online/online_service.dart';
 import '../../theme/micah_theme.dart';
 import '../widgets/game_effects.dart';
 import '../widgets/ludo_board.dart';
+import '../widgets/neon_ui.dart';
 import '../widgets/setup_dialogs.dart';
 
 class GameScreen extends StatefulWidget {
@@ -341,19 +342,31 @@ class _GameScreenState extends State<GameScreen> {
       builder: (ctx) => AlertDialog(
         backgroundColor: MicahColors.cardBg,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-          side: BorderSide(color: MicahColors.cyanHairline),
+          borderRadius: BorderRadius.circular(22),
+          side: const BorderSide(color: MicahColors.electricCyan, width: 1.5),
         ),
-        title: Text(
-          S.t('current_ranking'),
-          style: const TextStyle(color: MicahColors.iceWhite, fontWeight: FontWeight.w800),
+        title: Row(
+          children: [
+            const Icon(Icons.emoji_events_rounded, color: MicahColors.royalGold),
+            const SizedBox(width: 8),
+            Text(
+              S.t('current_ranking'),
+              style: const TextStyle(color: MicahColors.iceWhite, fontWeight: FontWeight.w900),
+            ),
+          ],
         ),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             for (int i = 0; i < ranked.length; i++)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 6),
+              Container(
+                margin: const EdgeInsets.only(bottom: 7),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                decoration: BoxDecoration(
+                  color: MicahColors.midnightNavy,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: engine.colorValue(ranked[i]).withAlpha(130)),
+                ),
                 child: Row(
                   children: [
                     CircleAvatar(
@@ -368,12 +381,12 @@ class _GameScreenState extends State<GameScreen> {
                     Expanded(
                       child: Text(
                         engine.playerName(ranked[i]),
-                        style: const TextStyle(color: MicahColors.iceWhite, fontWeight: FontWeight.w700),
+                        style: const TextStyle(color: MicahColors.iceWhite, fontWeight: FontWeight.w800),
                       ),
                     ),
                     Text(
                       '🏠 ${engine.homeCount(ranked[i])}/${engine.tokensNeededToWin}  ⚔ ${engine.captures[ranked[i]] ?? 0}',
-                      style: const TextStyle(color: MicahColors.neonLime, fontSize: 12, fontWeight: FontWeight.w700),
+                      style: const TextStyle(color: MicahColors.neonLime, fontSize: 12, fontWeight: FontWeight.w800),
                     ),
                   ],
                 ),
@@ -383,7 +396,10 @@ class _GameScreenState extends State<GameScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: Text(S.t('close'), style: const TextStyle(color: MicahColors.electricCyan)),
+            child: Text(
+              S.t('close'),
+              style: const TextStyle(color: MicahColors.electricCyan, fontWeight: FontWeight.w800),
+            ),
           ),
         ],
       ),
@@ -395,8 +411,9 @@ class _GameScreenState extends State<GameScreen> {
     final compact = MicahLayout.isCompact(context);
 
     return Scaffold(
-      body: Container(
-        decoration: const BoxDecoration(gradient: MicahColors.bgGradient),
+      body: NeonArenaBackground(
+        rayCenterY: 0.48,
+        showSideLimeAccents: true,
         child: SafeArea(
           child: ListenableBuilder(
             listenable: engine,
@@ -406,32 +423,56 @@ class _GameScreenState extends State<GameScreen> {
                 children: [
                   Column(
                     children: [
-                      // 1. Fixed-Height Top Status & Assist/AI/Online Badge Bar
+                      // 1. Glossy Neon Top Status & AI/LIVE Badge Bar
                       Padding(
                         padding: EdgeInsets.fromLTRB(12, compact ? 4 : 8, 12, 4),
                         child: SizedBox(
-                          height: 40,
+                          height: 42,
                           child: Row(
                             children: [
                               Expanded(
                                 child: Container(
-                                  height: 40,
+                                  height: 42,
                                   padding: const EdgeInsets.symmetric(horizontal: 12),
-                                  decoration: MicahColors.surfaceCard(
-                                    borderColor: _syncError ? MicahColors.ludoRed : turnColor.withAlpha(180),
-                                    radius: 14,
+                                  decoration: BoxDecoration(
+                                    gradient: const LinearGradient(
+                                      begin: Alignment.topCenter,
+                                      end: Alignment.bottomCenter,
+                                      colors: [Color(0xFF123675), Color(0xFF071636)],
+                                    ),
+                                    borderRadius: BorderRadius.circular(21),
+                                    border: Border.all(
+                                      color: _syncError
+                                          ? MicahColors.ludoRed
+                                          : MicahColors.electricCyan.withAlpha(190),
+                                      width: 1.5,
+                                    ),
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: (_syncError ? MicahColors.ludoRed : MicahColors.electricCyan)
+                                            .withAlpha(75),
+                                        blurRadius: 12,
+                                      ),
+                                    ],
                                   ),
                                   child: Row(
                                     children: [
                                       Container(
-                                        width: 10,
-                                        height: 10,
+                                        width: 11,
+                                        height: 11,
                                         decoration: BoxDecoration(
                                           color: _syncError ? MicahColors.ludoRed : turnColor,
                                           shape: BoxShape.circle,
+                                          boxShadow: [
+                                            BoxShadow(
+                                              color: (_syncError ? MicahColors.ludoRed : turnColor)
+                                                  .withAlpha(180),
+                                              blurRadius: 8,
+                                            ),
+                                          ],
                                         ),
                                       ),
-                                      const SizedBox(width: 8),
+                                      const SizedBox(width: 9),
                                       Expanded(
                                         child: Text(
                                           engine.statusMessage,
@@ -439,7 +480,7 @@ class _GameScreenState extends State<GameScreen> {
                                           overflow: TextOverflow.ellipsis,
                                           style: const TextStyle(
                                             color: MicahColors.iceWhite,
-                                            fontWeight: FontWeight.w700,
+                                            fontWeight: FontWeight.w800,
                                             fontSize: 12.5,
                                           ),
                                         ),
@@ -447,11 +488,11 @@ class _GameScreenState extends State<GameScreen> {
                                       if (engine.isAssistingTeammate) ...[
                                         const SizedBox(width: 6),
                                         Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                                           decoration: BoxDecoration(
                                             color: MicahColors.neonLime.withAlpha(35),
-                                            borderRadius: BorderRadius.circular(8),
-                                            border: Border.all(color: MicahColors.neonLime, width: 1),
+                                            borderRadius: BorderRadius.circular(10),
+                                            border: Border.all(color: MicahColors.neonLime, width: 1.1),
                                           ),
                                           child: Text(
                                             S.t('assist_badge'),
@@ -477,41 +518,82 @@ class _GameScreenState extends State<GameScreen> {
                                     );
                                   },
                                   child: Container(
-                                    height: 40,
-                                    alignment: Alignment.center,
-                                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                                    decoration: MicahColors.surfaceCard(
-                                      borderColor: (_syncError ? MicahColors.ludoRed : MicahColors.neonLime)
-                                          .withAlpha(150),
-                                      radius: 14,
-                                    ),
-                                    child: Text(
-                                      'LIVE #${widget.onlineRoomCode}',
-                                      style: TextStyle(
-                                        color: _syncError ? MicahColors.ludoRed : MicahColors.neonLime,
-                                        fontWeight: FontWeight.w800,
-                                        fontSize: 11,
+                                    height: 42,
+                                    padding: const EdgeInsets.symmetric(horizontal: 11),
+                                    decoration: BoxDecoration(
+                                      gradient: const LinearGradient(
+                                        begin: Alignment.topCenter,
+                                        end: Alignment.bottomCenter,
+                                        colors: [Color(0xFF143C7D), Color(0xFF071636)],
                                       ),
+                                      borderRadius: BorderRadius.circular(21),
+                                      border: Border.all(
+                                        color: _syncError ? MicahColors.ludoRed : MicahColors.neonLime,
+                                        width: 1.4,
+                                      ),
+                                      boxShadow: [
+                                        BoxShadow(
+                                          color: (_syncError ? MicahColors.ludoRed : MicahColors.neonLime)
+                                              .withAlpha(70),
+                                          blurRadius: 10,
+                                        ),
+                                      ],
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          Icons.wifi_tethering_rounded,
+                                          color: _syncError ? MicahColors.ludoRed : MicahColors.neonLime,
+                                          size: 15,
+                                        ),
+                                        const SizedBox(width: 5),
+                                        Text(
+                                          '#${widget.onlineRoomCode}',
+                                          style: TextStyle(
+                                            color: _syncError ? MicahColors.ludoRed : MicahColors.neonLime,
+                                            fontWeight: FontWeight.w900,
+                                            fontSize: 11,
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                   ),
                                 ),
                               ] else if (widget.bots.isNotEmpty) ...[
                                 const SizedBox(width: 8),
                                 Container(
-                                  height: 40,
-                                  alignment: Alignment.center,
-                                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                                  decoration: MicahColors.surfaceCard(
-                                    borderColor: MicahColors.cyanHairline,
-                                    radius: 14,
-                                  ),
-                                  child: Text(
-                                    _aiBadgeText,
-                                    style: const TextStyle(
-                                      color: MicahColors.neonLime,
-                                      fontWeight: FontWeight.w800,
-                                      fontSize: 11,
+                                  height: 42,
+                                  padding: const EdgeInsets.symmetric(horizontal: 11),
+                                  decoration: BoxDecoration(
+                                    gradient: const LinearGradient(
+                                      begin: Alignment.topCenter,
+                                      end: Alignment.bottomCenter,
+                                      colors: [Color(0xFF143C7D), Color(0xFF071636)],
                                     ),
+                                    borderRadius: BorderRadius.circular(21),
+                                    border: Border.all(color: MicahColors.electricCyan, width: 1.4),
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: MicahColors.electricCyan.withAlpha(65),
+                                        blurRadius: 10,
+                                      ),
+                                    ],
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Icon(Icons.smart_toy_rounded, color: MicahColors.electricCyan, size: 16),
+                                      const SizedBox(width: 5),
+                                      Text(
+                                        _aiBadgeText,
+                                        style: const TextStyle(
+                                          color: MicahColors.neonLime,
+                                          fontWeight: FontWeight.w900,
+                                          fontSize: 11,
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
                               ],
@@ -572,18 +654,32 @@ class _GameScreenState extends State<GameScreen> {
 
                       const Spacer(),
 
-                      // 5. Bottom Control Bar
+                      // 5. Glossy Neon Bottom Control Bar
                       Padding(
                         padding: EdgeInsets.fromLTRB(12, 4, 12, compact ? 8 : 12),
                         child: Row(
                           children: [
                             InkWell(
                               onTap: _showRankingDialog,
-                              borderRadius: BorderRadius.circular(14),
+                              borderRadius: BorderRadius.circular(16),
                               child: Container(
                                 height: 44,
                                 padding: const EdgeInsets.symmetric(horizontal: 14),
-                                decoration: MicahColors.surfaceCard(borderColor: MicahColors.subtleBorder, radius: 14),
+                                decoration: BoxDecoration(
+                                  gradient: const LinearGradient(
+                                    begin: Alignment.topCenter,
+                                    end: Alignment.bottomCenter,
+                                    colors: [Color(0xFF15428A), Color(0xFF081C44)],
+                                  ),
+                                  borderRadius: BorderRadius.circular(16),
+                                  border: Border.all(color: MicahColors.electricCyan, width: 1.4),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: MicahColors.electricCyan.withAlpha(70),
+                                      blurRadius: 10,
+                                    ),
+                                  ],
+                                ),
                                 child: Row(
                                   children: [
                                     const Icon(Icons.emoji_events_rounded, color: MicahColors.royalGold, size: 19),
@@ -592,8 +688,9 @@ class _GameScreenState extends State<GameScreen> {
                                       S.t('ranking_short'),
                                       style: const TextStyle(
                                         color: MicahColors.iceWhite,
-                                        fontWeight: FontWeight.w800,
+                                        fontWeight: FontWeight.w900,
                                         fontSize: 12,
+                                        letterSpacing: 0.5,
                                       ),
                                     ),
                                   ],
@@ -651,12 +748,23 @@ class _GameScreenState extends State<GameScreen> {
   Widget _iconBtn(IconData icon, VoidCallback onTap) {
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(15),
       child: Container(
         width: 44,
         height: 44,
-        decoration: MicahColors.surfaceCard(borderColor: MicahColors.subtleBorder, radius: 14),
-        child: Icon(icon, color: MicahColors.electricCyan, size: 21),
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0xFF15428A), Color(0xFF081C44)],
+          ),
+          borderRadius: BorderRadius.circular(15),
+          border: Border.all(color: MicahColors.electricCyan.withAlpha(185), width: 1.4),
+          boxShadow: [
+            BoxShadow(color: MicahColors.electricCyan.withAlpha(65), blurRadius: 9),
+          ],
+        ),
+        child: Icon(icon, color: MicahColors.electricCyan, size: 22),
       ),
     );
   }
@@ -681,16 +789,25 @@ class _GameScreenState extends State<GameScreen> {
       width: 48,
       height: 48,
       decoration: BoxDecoration(
-        color: isAssisting ? MicahColors.electricCyan.withAlpha(42) : cVal.withAlpha(48),
-        borderRadius: BorderRadius.circular(13),
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: isAssisting
+              ? [MicahColors.electricCyan.withAlpha(90), const Color(0xFF071B3E)]
+              : [cVal.withAlpha(105), const Color(0xFF071636)],
+        ),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(
           color: (_isOnline && isTurn)
               ? Colors.transparent
               : (isTurn
                   ? MicahColors.neonLime
-                  : (isAssisting ? MicahColors.electricCyan : cVal.withAlpha(170))),
-          width: isTurn ? 1.8 : 1.2,
+                  : (isAssisting ? MicahColors.electricCyan : cVal.withAlpha(200))),
+          width: isTurn ? 1.9 : 1.3,
         ),
+        boxShadow: isTurn && !_isOnline
+            ? [BoxShadow(color: MicahColors.neonLime.withAlpha(85), blurRadius: 10)]
+            : [BoxShadow(color: cVal.withAlpha(55), blurRadius: 8)],
       ),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
