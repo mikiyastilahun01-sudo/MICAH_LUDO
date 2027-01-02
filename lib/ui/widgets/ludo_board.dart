@@ -14,163 +14,167 @@ class LudoBoardWidget extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = ShopCatalog.boardThemeById(GameStore.selectedBoardTheme);
 
-    return RepaintBoundary(
-      child: AspectRatio(
-        aspectRatio: 1,
-        child: Container(
-          padding: const EdgeInsets.all(5),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(20),
-            color: theme.frameColor,
-            gradient: theme.isWoodFrame
-                ? const LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [Color(0xFF5A331C), Color(0xFF3E2212), Color(0xFF2B160B)],
-                  )
-                : null,
-            border: Border.all(color: theme.borderColor.withAlpha(195), width: 2.0),
-            boxShadow: [
-              BoxShadow(
-                color: theme.glowColor.withAlpha(62),
-                blurRadius: 16,
-              ),
-            ],
-          ),
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final size = constraints.maxWidth;
-              final cell = size / 15;
-              final movable = engine.movableTokens.toSet();
-              final blockades = engine.activeBlockades;
-              final previews = engine.moveDestinationPreviews;
+    return AspectRatio(
+      aspectRatio: 1,
+      child: Container(
+        padding: const EdgeInsets.all(5),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(20),
+          color: theme.frameColor,
+          gradient: theme.isWoodFrame
+              ? const LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [Color(0xFF5A331C), Color(0xFF3E2212), Color(0xFF2B160B)],
+                )
+              : null,
+          border: Border.all(color: theme.borderColor.withAlpha(195), width: 2.0),
+          boxShadow: [
+            BoxShadow(
+              color: theme.glowColor.withAlpha(62),
+              blurRadius: 16,
+            ),
+          ],
+        ),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final size = constraints.maxWidth;
+            final cell = size / 15;
+            final movable = engine.movableTokens.toSet();
+            final blockades = engine.activeBlockades;
+            final previews = engine.moveDestinationPreviews;
 
-              final Map<String, List<Token>> grouped = {};
-              for (final player in engine.activePlayers) {
-                for (final token in engine.tokens[player]!) {
-                  final pos = engine.tokenGridPosition(token);
-                  final key = '${pos[0].toStringAsFixed(1)}_${pos[1].toStringAsFixed(1)}';
-                  grouped.putIfAbsent(key, () => []).add(token);
-                }
+            final Map<String, List<Token>> grouped = {};
+            for (final player in engine.activePlayers) {
+              for (final token in engine.tokens[player]!) {
+                final pos = engine.tokenGridPosition(token);
+                final key = '${pos[0].toStringAsFixed(1)}_${pos[1].toStringAsFixed(1)}';
+                grouped.putIfAbsent(key, () => []).add(token);
               }
+            }
 
-              final allTokens = <Token>[
-                for (final p in engine.activePlayers) ...engine.tokens[p]!,
-              ]..sort((a, b) {
-                  final aPri = (a == engine.hoppingToken ? 2 : (movable.contains(a) ? 1 : 0));
-                  final bPri = (b == engine.hoppingToken ? 2 : (movable.contains(b) ? 1 : 0));
-                  return aPri.compareTo(bPri);
-                });
+            final allTokens = <Token>[
+              for (final p in engine.activePlayers) ...engine.tokens[p]!,
+            ]..sort((a, b) {
+                final aPri = (a == engine.hoppingToken ? 2 : (movable.contains(a) ? 1 : 0));
+                final bPri = (b == engine.hoppingToken ? 2 : (movable.contains(b) ? 1 : 0));
+                if (aPri != bPri) return aPri.compareTo(bPri);
+                return engine.tokenGridPosition(a)[0].compareTo(engine.tokenGridPosition(b)[0]);
+              });
 
-              return ClipRRect(
-                borderRadius: BorderRadius.circular(14),
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  children: [
-                    RepaintBoundary(
-                      child: CustomPaint(
-                        size: Size(size, size),
-                        painter: _MicahBoardPainter(
-                          yardNames: {
-                            for (final c in engine.activePlayers) c: engine.playerName(c),
-                          },
-                          theme: theme,
-                        ),
-                      ),
-                    ),
-
-                    // ዓለም አቀፍ Blockade Shield Overlay
-                    for (final b in blockades)
-                      Positioned(
-                        left: b.pos[1] * cell,
-                        top: b.pos[0] * cell,
-                        width: cell,
-                        height: cell,
-                        child: IgnorePointer(
-                          child: Container(
-                            decoration: BoxDecoration(
-                              color: b.color.withAlpha(38),
-                              border: Border.all(color: b.color, width: 2.0),
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                            alignment: Alignment.topRight,
-                            padding: const EdgeInsets.all(1),
-                            child: Icon(
-                              Icons.shield_rounded,
-                              size: (cell * 0.42).clamp(8.0, 14.0),
-                              color: b.color,
-                            ),
+            return Stack(
+              clipBehavior: Clip.none,
+              children: [
+                // 1. ጠፍጣፋው የቦርድ ገጽታ ብቻ በClipRRect ይከለላል
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(14),
+                  child: Stack(
+                    children: [
+                      RepaintBoundary(
+                        child: CustomPaint(
+                          size: Size(size, size),
+                          painter: _MicahBoardPainter(
+                            yardNames: {
+                              for (final c in engine.activePlayers) c: engine.playerName(c),
+                            },
+                            theme: theme,
                           ),
                         ),
                       ),
 
-                    // Move Destination Preview Overlay (የማረፊያ ሳጥን ጥቆማ)
-                    for (final p in previews)
-                      Positioned(
-                        left: p.pos[1] * cell,
-                        top: p.pos[0] * cell,
-                        width: cell,
-                        height: cell,
-                        child: IgnorePointer(
-                          child: Center(
+                      // ዓለም አቀፍ Blockade Shield Overlay
+                      for (final b in blockades)
+                        Positioned(
+                          left: b.pos[1] * cell,
+                          top: b.pos[0] * cell,
+                          width: cell,
+                          height: cell,
+                          child: IgnorePointer(
                             child: Container(
-                              width: cell * 0.74,
-                              height: cell * 0.74,
                               decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: (p.isCapture
+                                color: b.color.withAlpha(38),
+                                border: Border.all(color: b.color, width: 2.0),
+                                borderRadius: BorderRadius.circular(4),
+                              ),
+                              alignment: Alignment.topRight,
+                              padding: const EdgeInsets.all(1),
+                              child: Icon(
+                                Icons.shield_rounded,
+                                size: (cell * 0.42).clamp(8.0, 14.0),
+                                color: b.color,
+                              ),
+                            ),
+                          ),
+                        ),
+
+                      // Move Destination Preview Overlay
+                      for (final p in previews)
+                        Positioned(
+                          left: p.pos[1] * cell,
+                          top: p.pos[0] * cell,
+                          width: cell,
+                          height: cell,
+                          child: IgnorePointer(
+                            child: Center(
+                              child: Container(
+                                width: cell * 0.74,
+                                height: cell * 0.74,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: (p.isCapture
+                                          ? MicahColors.ludoRed
+                                          : (p.isSafeOrHome
+                                              ? MicahColors.neonLime
+                                              : MicahColors.electricCyan))
+                                      .withAlpha(48),
+                                  border: Border.all(
+                                    color: p.isCapture
                                         ? MicahColors.ludoRed
                                         : (p.isSafeOrHome
                                             ? MicahColors.neonLime
-                                            : MicahColors.electricCyan))
-                                    .withAlpha(48),
-                                border: Border.all(
+                                            : MicahColors.electricCyan),
+                                    width: 2.0,
+                                  ),
+                                ),
+                                child: Icon(
+                                  p.isCapture
+                                      ? Icons.gps_fixed_rounded
+                                      : (p.isSafeOrHome ? Icons.verified_rounded : Icons.circle),
+                                  size: (p.isCapture || p.isSafeOrHome)
+                                      ? (cell * 0.42).clamp(9.0, 14.0)
+                                      : (cell * 0.24).clamp(5.0, 8.0),
                                   color: p.isCapture
                                       ? MicahColors.ludoRed
                                       : (p.isSafeOrHome
                                           ? MicahColors.neonLime
                                           : MicahColors.electricCyan),
-                                  width: 2.0,
                                 ),
-                              ),
-                              child: Icon(
-                                p.isCapture
-                                    ? Icons.gps_fixed_rounded
-                                    : (p.isSafeOrHome ? Icons.verified_rounded : Icons.circle),
-                                size: (p.isCapture || p.isSafeOrHome)
-                                    ? (cell * 0.42).clamp(9.0, 14.0)
-                                    : (cell * 0.24).clamp(5.0, 8.0),
-                                color: p.isCapture
-                                    ? MicahColors.ludoRed
-                                    : (p.isSafeOrHome
-                                        ? MicahColors.neonLime
-                                        : MicahColors.electricCyan),
                               ),
                             ),
                           ),
                         ),
-                      ),
-
-                    // Keyed 3D Sculpted Pawns with Dynamic Ground Shadow
-                    for (final token in allTokens)
-                      _buildToken(token, cell, movable.contains(token), grouped),
-
-                    // Capture Burst Effect
-                    if (engine.captureEventId > 0 && engine.lastCapturePos != null)
-                      _CaptureBurstOverlay(
-                        key: ValueKey('cap_${engine.captureEventId}'),
-                        center: Offset(
-                          engine.lastCapturePos![1] * cell + cell * 0.5,
-                          engine.lastCapturePos![0] * cell + cell * 0.5,
-                        ),
-                        color: engine.lastCaptureColor ?? MicahColors.neonLime,
-                        cell: cell,
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
-              );
-            },
-          ),
+
+                // 2. 3D ጠጠሮች ከClipRRect ውጭ ናቸው (ከላይም ከታችም ሆነ ሲዘሉ አይቆረጡም)
+                for (final token in allTokens)
+                  _buildToken(token, cell, movable.contains(token), grouped),
+
+                // 3. Capture Burst Effect
+                if (engine.captureEventId > 0 && engine.lastCapturePos != null)
+                  _CaptureBurstOverlay(
+                    key: ValueKey('cap_${engine.captureEventId}'),
+                    center: Offset(
+                      engine.lastCapturePos![1] * cell + cell * 0.5,
+                      engine.lastCapturePos![0] * cell + cell * 0.5,
+                    ),
+                    color: engine.lastCaptureColor ?? MicahColors.neonLime,
+                    cell: cell,
+                  ),
+              ],
+            );
+          },
         ),
       ),
     );
@@ -192,12 +196,12 @@ class LudoBoardWidget extends StatelessWidget {
     double dy = 0;
     if (isStacked) {
       final angle = (2 * pi * stackIdx) / siblings.length;
-      dx = cos(angle) * cell * 0.22;
-      dy = sin(angle) * cell * 0.22;
+      dx = cos(angle) * cell * 0.21;
+      dy = sin(angle) * cell * 0.21;
     }
 
-    final tokenW = isStacked ? cell * 0.80 : cell * 1.04;
-    final tokenH = isStacked ? cell * 0.96 : cell * 1.24;
+    final tokenW = isStacked ? cell * 0.78 : cell * 0.98;
+    final tokenH = isStacked ? cell * 0.92 : cell * 1.16;
     final color = engine.colorValue(token.owner);
     final isHopping = engine.hoppingToken == token;
 
@@ -206,7 +210,7 @@ class LudoBoardWidget extends StatelessWidget {
       duration: const Duration(milliseconds: 135),
       curve: Curves.easeInOutCubic,
       left: pos[1] * cell + (cell - tokenW) / 2 + dx,
-      top: pos[0] * cell + (cell - tokenH) / 2 - cell * 0.14 + dy,
+      top: pos[0] * cell + (cell - tokenH) / 2 - cell * 0.12 + dy,
       width: tokenW,
       height: tokenH,
       child: GestureDetector(
@@ -310,7 +314,6 @@ class _SmoothTokenHopState extends State<_SmoothTokenHop>
     );
   }
 }
-
 class _PawnGroundPainter extends CustomPainter {
   final double hopArc;
   final bool highlighted;
@@ -568,7 +571,6 @@ class _CaptureBurstPainter extends CustomPainter {
       canvas.drawCircle(pos, r, i.isEven ? sparkPaint : colorSpark);
     }
   }
-
   @override
   bool shouldRepaint(covariant _CaptureBurstPainter old) => old.progress != progress;
 }
